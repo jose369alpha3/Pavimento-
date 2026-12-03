@@ -207,3 +207,34 @@ def curva_avanco(res, n_pontos=300):
         frac = np.clip((t[:, None] - S[j]) / np.maximum(F[j] - S[j], 1e-12), 0, 1)
         curvas.append((frac * comp).sum(axis=1) / 1000)
     return t, curvas
+
+
+# -----------------------------------------------------------------------------
+# 5. Acompanhamento: refazer a previsão a partir do levantamento de campo
+# -----------------------------------------------------------------------------
+def reprogramar(etapas, extensao_km, liberacao_m, t0, feitos_km, desmobilizacao=0.0, ritmos=None):
+    """Nova previsão a partir do levantamento feito no instante t0 (dias úteis).
+
+    feitos_km[j] = km já concluídos pela etapa j. O que falta é programado pela
+    mesma regra do cronograma, começando em t0. ritmos[j] substitui o ritmo
+    de uma equipe (por exemplo, o ritmo real medido)."""
+    comp, km0, _ = dividir_trechos(extensao_km, liberacao_m)
+    J, n_tr = len(etapas), len(comp)
+    F = np.zeros((J, n_tr))
+    pronto = np.zeros((J, n_tr), dtype=bool)
+    for j, e in enumerate(etapas):
+        r = ritmos[j] if ritmos is not None else e["ritmo"]
+        n = max(1, int(e["equipes"]))
+        for s in range(n_tr):
+            feito_m = min(max(feitos_km[j] * 1000 - km0[s] * 1000, 0.0), comp[s])
+            falta = comp[s] - feito_m
+            if falta <= 1e-9:
+                F[j, s], pronto[j, s] = t0, True
+                continue
+            if j == 0 or pronto[j - 1, s]:
+                a = t0
+            else:
+                a = F[j - 1, s] + etapas[j - 1]["espera"]
+            b = F[j, s - n] if s >= n else t0
+            F[j, s] = max(a, b, t0) + falta / r
+    return {"T": float(F.max()) + desmobilizacao, "F": F}

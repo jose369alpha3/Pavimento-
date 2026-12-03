@@ -58,3 +58,45 @@ def falsa_posicao(f, a, b, eps=1e-4, max_iter=1000):
         else:
             a, fa = x, fx
     return {"status": "max_iter", "raiz": x, "iteracoes": max_iter, "tabela": tabela}
+
+
+def gauss_pivoteamento(A, b):
+    """Eliminação de Gauss com pivoteamento parcial (Ruggiero & Lopes, seção 3.2).
+    Resolve A x = b."""
+    n = len(b)
+    M = [list(map(float, A[i])) + [float(b[i])] for i in range(n)]
+    for k in range(n - 1):
+        p = max(range(k, n), key=lambda i: abs(M[i][k]))
+        if abs(M[p][k]) < 1e-14:
+            raise ValueError("Sistema sem solução única (pivô nulo).")
+        M[k], M[p] = M[p], M[k]
+        for i in range(k + 1, n):
+            m = M[i][k] / M[k][k]
+            for c in range(k, n + 1):
+                M[i][c] -= m * M[k][c]
+    if abs(M[n - 1][n - 1]) < 1e-14:
+        raise ValueError("Sistema sem solução única (pivô nulo).")
+    x = [0.0] * n
+    for i in range(n - 1, -1, -1):
+        x[i] = (M[i][n] - sum(M[i][c] * x[c] for c in range(i + 1, n))) / M[i][i]
+    return x
+
+
+def minimos_quadrados_reta(x, y):
+    """Quadrados mínimos, caso discreto (Ruggiero & Lopes, seção 6.2): y ≈ a + b x.
+
+    Equações normais:  [ n    Σx  ] [a]   [ Σy  ]
+                       [ Σx   Σx² ] [b] = [ Σxy ]
+    resolvidas por Eliminação de Gauss. Retorna a, b, R² e resíduos."""
+    n = len(x)
+    if n < 2:
+        raise ValueError("São necessários pelo menos 2 pontos.")
+    sx, sy = sum(x), sum(y)
+    sxx = sum(v * v for v in x)
+    sxy = sum(u * v for u, v in zip(x, y))
+    a, b = gauss_pivoteamento([[n, sx], [sx, sxx]], [sy, sxy])
+    media = sy / n
+    sq_res = sum((yi - (a + b * xi)) ** 2 for xi, yi in zip(x, y))
+    sq_tot = sum((yi - media) ** 2 for yi in y)
+    r2 = 1 - sq_res / sq_tot if sq_tot > 0 else float("nan")
+    return {"a": a, "b": b, "r2": r2, "A": [[n, sx], [sx, sxx]], "rhs": [sy, sxy]}

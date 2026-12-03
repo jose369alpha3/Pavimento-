@@ -248,6 +248,115 @@ st.plotly_chart(estilo(figg, 70 + 40 * len(etapas)), config=SEM_BARRA)
 st.caption("Cada barra vai do primeiro dia ao último dia da etapa. As etapas se sobrepõem porque "
            "cada equipe começa assim que a anterior libera o primeiro trecho.")
 
+# ------------------------------------------------------------------ ACOMPANHAMENTO
+st.header("7. Acompanhamento da obra")
+st.caption("Use depois que a obra começar. Informe quantos km cada etapa já concluiu no "
+           "levantamento de campo: o app compara com o planejado e refaz a previsão de término.")
+if st.checkbox("Informar um levantamento de campo"):
+    padrao_lev = hoje if inicio < hoje <= fim else inicio + (fim - inicio) / 2
+    dia_lev = st.date_input("Data do levantamento", value=padrao_lev, format="DD/MM/YYYY")
+    t_lev = md.dias_uteis_ate(inicio, dia_lev, dias_semana)
+    plan_lev = md.situacao(res, t_lev)
+    st.caption("A tabela vem preenchida com o planejado para esse dia. Troque pelo que foi medido.")
+    lev = st.data_editor(
+        pd.DataFrame({"Etapa": plan_lev["Etapa"], "km feitos": plan_lev["km feitos"].round(2)}),
+        hide_index=True, disabled=["Etapa"], key=f"lev_{dia_lev}",
+        column_config={"km feitos": st.column_config.NumberColumn(
+            "km feitos (campo)", min_value=0.0, max_value=float(extensao), step=0.05, format="%.2f")})
+    feitos = [0.0 if pd.isna(v) else min(float(v), extensao) for v in lev["km feitos"]]
+
+    linhas_cmp = []
+    for j, e in enumerate(etapas):
+        planejado = float(plan_lev.loc[j, "km feitos"])
+        dif = feitos[j] - planejado
+        sit_txt = ("em dia" if abs(dif) < 0.05 else
+                   f"adiantada {br(dif, 2)} km" if dif > 0 else f"atrasada {br(-dif, 2)} km")
+        linhas_cmp.append({"Etapa": e["nome"], "Planejado (km)": br(planejado, 2),
+                           "Campo (km)": br(feitos[j], 2), "Situação": sit_txt})
+    st.dataframe(pd.DataFrame(linhas_cmp), hide_index=True)
+    for j in range(1, len(etapas)):
+        if feitos[j] > feitos[j - 1] + 1e-6:
+            st.warning(f"{etapas[j]['nome']} está à frente de {etapas[j - 1]['nome']}. "
+                       "Confira o levantamento.")
+
+    st.markdown("**Ritmo real de uma etapa (opcional).** Com 2 ou mais levantamentos da mesma "
+                "etapa, o app traça a reta que melhor passa pelos pontos (quadrados mínimos) e "
+                "usa a inclinação dela como ritmo real.")
+    nomes = [e["nome"] for e in etapas]
+    sel = st.selectbox("Etapa", nomes, index=g)
+    js = nomes.index(sel)
+    t_ini = math.ceil(float(res["S"][js, 0]))
+    ex_t = [t_ini + k for k in (3, 6, 9)]
+    dias_ex = md.lista_dias_uteis(inicio, dias_semana, max(ex_t) + 2)
+    exemplo = pd.DataFrame({
+        "Data": [md.data_do_tempo(t, inicio, dias_semana, dias_ex) for t in ex_t],
+        "km feitos": [round(f * float(md.situacao(res, t).loc[js, "km feitos"]), 2)
+                      for f, t in zip((0.82, 0.88, 0.84), ex_t)]})
+    hist = st.data_editor(
+        exemplo, num_rows="dynamic", hide_index=True, key=f"hist_{sel}",
+        column_config={"Data": st.column_config.DateColumn("Data", format="DD/MM/YYYY"),
+                       "km feitos": st.column_config.NumberColumn(
+                           "km feitos", min_value=0.0, max_value=float(extensao), step=0.05,
+                           format="%.2f")})
+    st.caption("Valores de exemplo (cerca de 85% do planejado). Substitua pelos levantamentos reais.")
+    h = hist.dropna()
+    ritmo_real = None
+    if len(h) >= 2:
+        tt = [md.dias_uteis_ate(inicio, pd.Timestamp(d).date(), dias_semana) for d in h["Data"]]
+        kk = [float(v) for v in h["km feitos"]]
+        if len(set(tt)) < 2:
+            st.warning("Use pelo menos duas datas diferentes.")
+        else:
+            q = mt.minimos_quadrados_reta(tt, kk)
+            if q["b"] <= 0:
+                st.warning("Os pontos não mostram avanço. Confira as datas e os km.")
+            else:
+                ritmo_real = q["b"] * 1000
+                plan_r = etapas[js]["ritmo"] * etapas[js]["equipes"]
+                m1, m2 = st.columns(2)
+                m1.metric("Ritmo real", f"{br(ritmo_real, 0)} m/dia",
+                          f"planejado: {br(plan_r, 0)} m/dia", delta_color="off", delta_arrow="off")
+                m2.metric("Qualidade do ajuste (R²)", br(q["r2"], 3))
+                tq = np.linspace(min(tt) - 1, max(tt) + 1, 50)
+                t_pl, curvas_pl = md.curva_avanco(res)
+                fq = go.Figure()
+                fq.add_trace(go.Scatter(x=t_pl, y=curvas_pl[js], mode="lines", name="planejado",
+                                        line=dict(color="#adb5bd", dash="dash")))
+                fq.add_trace(go.Scatter(x=tt, y=kk, mode="markers", name="levantamentos",
+                                        marker=dict(size=10, color=etapas[js]["cor"])))
+                fq.add_trace(go.Scatter(x=tq, y=q["a"] + q["b"] * tq, mode="lines", name="reta ajustada",
+                                        line=dict(color=etapas[js]["cor"])))
+                fq.update_xaxes(tickvals=ticks, ticktext=rotulos, range=[0, xmax])
+                fq.update_yaxes(title="km concluídos", range=[0, extensao * 1.05])
+                st.plotly_chart(estilo(fq, 340), config=SEM_BARRA)
+                with st.expander("Como o ritmo real é calculado (quadrados mínimos)"):
+                    st.latex(r"\min_{a,b}\sum_i \left(k_i - a - b\,t_i\right)^2")
+                    st.latex(r"\begin{bmatrix} n & \sum t_i \\ \sum t_i & \sum t_i^2 \end{bmatrix}"
+                             r"\begin{bmatrix} a \\ b \end{bmatrix} = "
+                             r"\begin{bmatrix} \sum k_i \\ \sum t_i k_i \end{bmatrix}")
+                    st.caption("t = dias úteis desde o início; k = km concluídos. O sistema das "
+                               "equações normais é resolvido por Eliminação de Gauss (Ruggiero & "
+                               f"Lopes, caps. 3 e 6). Aqui: a = {br(q['a'], 4)}, b = {br(q['b'], 4)} "
+                               f"km/dia útil.")
+    usar_real = ritmo_real is not None and st.checkbox("Usar o ritmo real dessa etapa na nova previsão",
+                                                       value=True)
+    ritmos = [e["ritmo"] for e in etapas]
+    if usar_real:
+        ritmos[js] = ritmo_real / etapas[js]["equipes"]
+    novo = md.reprogramar(etapas, extensao, lib, t_lev, feitos, desmob, ritmos)
+    du_novo = math.ceil(novo["T"] - 1e-9)
+    fim_novo = md.data_do_tempo(novo["T"], inicio, dias_semana)
+    dif_du = du_novo - du_total
+    st.metric("Nova previsão de término", dmy(fim_novo),
+              f"{dif_du:+d} dias úteis em relação ao planejado" if dif_du else "igual ao planejado",
+              delta_color="inverse")
+    if prazo is not None:
+        if du_novo <= prazo_du:
+            st.success(f"Com essa previsão, a obra cabe no prazo de {dmy(prazo)}.")
+        else:
+            st.error(f"Com essa previsão, a obra passa do prazo de {dmy(prazo)} em "
+                     f"{du_novo - prazo_du} dias úteis.")
+
 # ------------------------------------------------------------------ EXCEL
 resumo_obra = pd.DataFrame({
     "Item": ["Obra", "Extensão (km)", "Início", "Término previsto", "Duração (dias úteis)",
@@ -336,11 +445,15 @@ with st.expander("📐 Como o app calcula (modelo matemático)"):
             st.markdown(f"**Comparação — Posição Falsa** (cap. 2, critério |f(x)| < 10⁻⁴ dia): "
                         f"raiz {br(fp['raiz'], 4)} em {fp['iteracoes']} iterações. Ela {txt_fp}")
 
-    st.markdown("**4. Hipóteses**")
+    st.markdown("**4. Quadrados mínimos (acompanhamento)** — no passo 7, o ritmo real de uma "
+                "etapa é a inclinação da reta ajustada aos levantamentos de campo (Ruggiero & Lopes, "
+                "cap. 6); a nova previsão usa esse ritmo a partir do que já foi feito.")
+    st.markdown("**5. Hipóteses**")
     st.markdown("- Produções do SICRO supõem trabalho contínuo e material sempre disponível.\n"
                 "- Não conta feriados nem dias de chuva (use as horas produtivas por dia para descontar).\n"
                 "- Ritmo constante ao longo da obra; trechos de mesmo comprimento.\n"
-                "- Terraplenagem representada pela compactação do aterro (volume do projeto).")
+                "- Terraplenagem representada pela compactação do aterro (volume do projeto).\n"
+                "- O cronograma é o planejado; o executado entra pelo levantamento de campo (passo 7).")
 
 st.caption(f"Produções de referência: {FONTE_SICRO}. Resultado é estimativa de planejamento, "
            "não substitui o projeto executivo.")

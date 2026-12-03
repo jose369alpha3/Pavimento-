@@ -1,0 +1,24 @@
+OK    1 etapa, 1 km a 500 m/dia: obtido 10, esperado 10
+OK    2 etapas em sequência: obtido 8, esperado 8
+OK    trem 3 etapas x 4 trechos: obtido 6, esperado 6
+OK    2 equipes = metade do prazo: obtido 4, esperado 4
+OK    fluxo <= sequencial (diferença >= 0): obtido 0, esperado 0
+OK    ritmo CBUQ (m/dia): obtido 948.571, esperado 948.571
+OK    bisseção raiz de 2: obtido 1.41421, esperado 1.41421
+OK    bisseção nº de iterações: obtido 34, esperado 34
+OK    bisseção x fórmula fechada: obtido 3, esperado 3
+OK    falsa posição x fórmula fechada: obtido 3, esperado 3
+      (bisseção: 29 iterações; falsa posição: 272 - T(alfa) é convexa e um extremo fica parado)
+OK    sem troca de sinal detectado: obtido 1, esperado 1
+OK    calendário: termina na sexta seguinte: obtido 11, esperado 11
+OK    dias úteis entre as datas: obtido 10, esperado 10
+OK    T(alfa) monotônica decrescente: obtido 1, esperado 1
+OK    quadrados mínimos: reta exata (b = 2): obtido 2, esperado 2
+OK    quadrados mínimos x numpy.polyfit (inclinação): obtido 0.450308, esperado 0.450308
+OK    quadrados mínimos x numpy.polyfit (intercepto): obtido -0.957553, esperado -0.957553
+OK    levantamento = planejado em t=12.0: obtido 31.9533, esperado 31.9533
+OK    levantamento = planejado em t=20.5: obtido 31.9533, esperado 31.9533
+OK    levantamento = planejado em t=27.0: obtido 31.9533, esperado 31.9533
+OK    atraso de 1 km no aterro aumenta o prazo: obtido 1, esperado 1
+
+TODOS OS TESTES PASSARAM
