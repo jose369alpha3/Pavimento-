@@ -8,11 +8,20 @@ Cada etapa j começa no trecho s no mais tarde destes dois momentos:
   (b) a equipe da própria etapa ficou livre (terminou o trecho que ela
       fazia antes).
     S[j][s] = max( F[j-1][s] + espera[j-1] ,  F[j][s - n_j] )
-    F[j][s] = S[j][s] + comprimento[s] / ritmo[j]
+    F[j][s] = S[j][s] + comprimento[s] / ritmo_equipe[j]
 n_j = número de equipes da etapa j (a equipe k faz os trechos k, k+n, k+2n...).
-Os tempos são contados em dias úteis (número real) a partir do início.
+
+Limite de fornecimento (usina, frota, jazida): a etapa inteira não passa de
+R_j metros por dia, então cada uma das n_j equipes rende min(r_j, R_j / n_j)
+e a etapa rende min(n_j r_j, R_j).
+
+Os tempos são contados em dias de trabalho efetivo (número real) a partir do
+início. A classe Calendario converte esses tempos em datas, pulando os dias
+sem trabalho (fim de semana) e descontando a fração média de dias perdidos
+por chuva em cada mês.
 """
 
+import bisect
 import datetime as dt
 import math
 
@@ -61,11 +70,36 @@ def dividir_trechos(extensao_km, liberacao_m):
     return comp, inicio_km, inicio_km + comp / 1000.0
 
 
-def calcular(etapas, extensao_km, liberacao_m, mobilizacao=0.0, desmobilizacao=0.0, alfa=1.0):
-    """etapas: lista de dicts com nome, ritmo (m/dia), equipes, espera (dias).
+def ritmo_equipe(e, alfa=1.0):
+    """Ritmo de UMA equipe (m/dia), respeitando o limite de fornecimento da etapa.
 
-    alfa multiplica o ritmo de todas as equipes (usado pela bisseção).
-    Retorna S, F (dias úteis), trechos e prazo total T (dias úteis)."""
+    alfa multiplica as horas produtivas: vale para a equipe e para o fornecimento
+    (a usina e os caminhões também trabalham as horas a mais)."""
+    n = max(1, int(e["equipes"]))
+    r = e["ritmo"]
+    lim = e.get("limite")
+    if lim is not None and lim > 0:
+        r = min(r, lim / n)
+    return r * alfa
+
+
+def capacidade(e):
+    """Ritmo da etapa inteira (m/dia) = min(n r, R)."""
+    return ritmo_equipe(e) * max(1, int(e["equipes"]))
+
+
+def limitada(e):
+    """True se o fornecimento já trava a etapa (mais equipes não aumentam o ritmo)."""
+    lim = e.get("limite")
+    return lim is not None and lim > 0 and e["ritmo"] * max(1, int(e["equipes"])) >= lim - 1e-9
+
+
+def calcular(etapas, extensao_km, liberacao_m, mobilizacao=0.0, desmobilizacao=0.0, alfa=1.0):
+    """etapas: lista de dicts com nome, ritmo (m/dia), equipes, espera (dias) e,
+    opcionalmente, limite (m/dia de fornecimento para a etapa inteira).
+
+    alfa multiplica as horas produtivas (usado pela bisseção).
+    Retorna S, F (dias de trabalho), trechos e prazo total T (dias de trabalho)."""
     if not etapas:
         raise ValueError("Escolha pelo menos uma etapa.")
     comp, km0, km1 = dividir_trechos(extensao_km, liberacao_m)
@@ -73,7 +107,7 @@ def calcular(etapas, extensao_km, liberacao_m, mobilizacao=0.0, desmobilizacao=0
     S = np.zeros((J, n_tr))
     F = np.zeros((J, n_tr))
     for j, e in enumerate(etapas):
-        r = e["ritmo"] * alfa
+        r = ritmo_equipe(e, alfa)
         n = max(1, int(e["equipes"]))
         for s in range(n_tr):
             a = F[j - 1, s] + etapas[j - 1]["espera"] if j > 0 else mobilizacao
@@ -86,24 +120,30 @@ def calcular(etapas, extensao_km, liberacao_m, mobilizacao=0.0, desmobilizacao=0
 
 
 def gargalo(etapas):
-    """Etapa com a menor capacidade (ritmo x equipes): ela dita o passo do trem."""
-    cap = [e["ritmo"] * e["equipes"] for e in etapas]
+    """Etapa com a menor capacidade min(n r, R): ela dita o passo do trem."""
+    cap = [capacidade(e) for e in etapas]
     return int(np.argmin(cap))
 
 
-def sugerir_equipes(etapas, extensao_km, liberacao_m, mob, desmob, prazo_du, max_extra=10):
-    """Acrescenta 1 equipe por vez na etapa gargalo até caber no prazo."""
+def sugerir_equipes(etapas, extensao_km, liberacao_m, mob, desmob, prazo_t, max_extra=10):
+    """Acrescenta 1 equipe por vez na etapa gargalo até caber no prazo.
+
+    prazo_t = tempo de trabalho disponível até a data do prazo (número real).
+    Para se o gargalo estiver travado pelo fornecimento: aí mais equipes não
+    adiantam e a resposta indica qual etapa precisa de mais fornecimento."""
     atual = [dict(e) for e in etapas]
     extras = {}
     for _ in range(max_extra + 1):
         T = calcular(atual, extensao_km, liberacao_m, mob, desmob)["T"]
-        if math.ceil(T - 1e-9) <= prazo_du:
-            return {"cabe": True, "extras": extras, "T": T}
+        if T <= prazo_t + 1e-9:
+            return {"cabe": True, "extras": extras, "T": T, "limitada_por": None}
         g = gargalo(atual)
+        if limitada(atual[g]):
+            return {"cabe": False, "extras": extras, "T": T, "limitada_por": atual[g]["nome"]}
         atual[g]["equipes"] += 1
         extras[atual[g]["nome"]] = extras.get(atual[g]["nome"], 0) + 1
     T = calcular(atual, extensao_km, liberacao_m, mob, desmob)["T"]
-    return {"cabe": math.ceil(T - 1e-9) <= prazo_du, "extras": extras, "T": T}
+    return {"cabe": T <= prazo_t + 1e-9, "extras": extras, "T": T, "limitada_por": None}
 
 
 # -----------------------------------------------------------------------------
@@ -152,6 +192,71 @@ def dias_uteis_ate(inicio, fim, dias_semana):
     return total
 
 
+class Calendario:
+    """Converte tempo de trabalho efetivo (dias, número real) em datas e vice-versa.
+
+    Cada dia de trabalho d vale w(d) = 1 - perda[mês de d] dias efetivos, em que
+    perda é a fração média de dias perdidos por chuva naquele mês (None = 0).
+    O dia de trabalho i cobre o intervalo (A[i-1], A[i]] do tempo efetivo, sendo
+    A o acumulado de w. Sem chuva, w = 1 e tudo volta à contagem de dias úteis.
+    """
+
+    def __init__(self, inicio, dias_semana, perda=None):
+        self.inicio, self.dias_semana = inicio, dias_semana
+        self.perda = None if perda is None else [min(max(float(x), 0.0), 0.95) for x in perda]
+        self.dias, self.acum, self.pesos = [], [], []
+        self._prox = inicio
+
+    def peso(self, d):
+        return 1.0 if self.perda is None else 1.0 - self.perda[d.month - 1]
+
+    def _um_dia(self):
+        d = self._prox
+        while not e_dia_util(d, self.dias_semana):
+            d += dt.timedelta(days=1)
+        w = self.peso(d)
+        self.dias.append(d)
+        self.pesos.append(w)
+        self.acum.append((self.acum[-1] if self.acum else 0.0) + w)
+        self._prox = d + dt.timedelta(days=1)
+
+    def _ate_tempo(self, t):
+        while not self.acum or self.acum[-1] < t + 1e-9:
+            self._um_dia()
+
+    def _ate_data(self, d):
+        while not self.dias or self.dias[-1] < d:
+            self._um_dia()
+
+    def data(self, t):
+        """Data em que termina algo que acaba no instante t."""
+        self._ate_tempo(t)
+        return self.dias[bisect.bisect_left(self.acum, t - 1e-9)]
+
+    def instante(self, t):
+        """Data e hora (para gráficos) do instante t."""
+        self._ate_tempo(t + 1)
+        i = bisect.bisect_right(self.acum, t)
+        antes = self.acum[i - 1] if i > 0 else 0.0
+        frac = min(max((t - antes) / self.pesos[i], 0.0), 1.0)
+        return dt.datetime.combine(self.dias[i], dt.time()) + dt.timedelta(hours=24 * frac)
+
+    def tempo_ate(self, fim):
+        """Tempo de trabalho efetivo do início até o fim do dia 'fim' (inclusive)."""
+        if fim < self.inicio:
+            return 0.0
+        self._ate_data(fim)
+        i = bisect.bisect_right(self.dias, fim)
+        return self.acum[i - 1] if i > 0 else 0.0
+
+    def dias_uteis(self, fim):
+        """Quantos dias de trabalho do calendário (sem descontar chuva) até 'fim'."""
+        if fim < self.inicio:
+            return 0
+        self._ate_data(fim)
+        return bisect.bisect_right(self.dias, fim)
+
+
 # -----------------------------------------------------------------------------
 # 4. Situação da obra numa data (consulta do encarregado)
 # -----------------------------------------------------------------------------
@@ -177,10 +282,8 @@ def situacao(res, t):
     return pd.DataFrame(linhas)
 
 
-def tabela_cronograma(res, inicio, dias_semana):
+def tabela_cronograma(res, cal):
     """Uma linha por etapa e trecho, com datas, para Excel e Gantt."""
-    T = res["T"]
-    dias = lista_dias_uteis(inicio, dias_semana, max(1, math.ceil(T) + 2))
     linhas = []
     for j, e in enumerate(res["etapas"]):
         n = max(1, int(e["equipes"]))
@@ -189,13 +292,11 @@ def tabela_cronograma(res, inicio, dias_semana):
             linhas.append({
                 "Etapa": e["nome"], "Equipe": s % n + 1,
                 "km início": round(res["km0"][s], 3), "km fim": round(res["km1"][s], 3),
-                "Início (dia útil)": round(ini_t, 2), "Fim (dia útil)": round(fim_t, 2),
-                "Data início": data_do_tempo(ini_t + 1e-9, inicio, dias_semana, dias),
-                "Data fim": data_do_tempo(fim_t, inicio, dias_semana, dias),
-                "_ini": instante_para_datetime(ini_t, dias),
-                "_fim": instante_para_datetime(fim_t, dias),
+                "Início (dia de trabalho)": round(ini_t, 2), "Fim (dia de trabalho)": round(fim_t, 2),
+                "Data início": cal.data(ini_t + 1e-9),
+                "Data fim": cal.data(fim_t),
             })
-    return pd.DataFrame(linhas), dias
+    return pd.DataFrame(linhas)
 
 
 def curva_avanco(res, n_pontos=300):
@@ -217,13 +318,14 @@ def reprogramar(etapas, extensao_km, liberacao_m, t0, feitos_km, desmobilizacao=
 
     feitos_km[j] = km já concluídos pela etapa j. O que falta é programado pela
     mesma regra do cronograma, começando em t0. ritmos[j] substitui o ritmo
-    de uma equipe (por exemplo, o ritmo real medido)."""
+    de uma equipe (por exemplo, o ritmo real medido); o limite de fornecimento
+    continua valendo."""
     comp, km0, _ = dividir_trechos(extensao_km, liberacao_m)
     J, n_tr = len(etapas), len(comp)
     F = np.zeros((J, n_tr))
     pronto = np.zeros((J, n_tr), dtype=bool)
     for j, e in enumerate(etapas):
-        r = ritmos[j] if ritmos is not None else e["ritmo"]
+        r = ritmo_equipe(e) if ritmos is None else ritmo_equipe(dict(e, ritmo=ritmos[j]))
         n = max(1, int(e["equipes"]))
         for s in range(n_tr):
             feito_m = min(max(feitos_km[j] * 1000 - km0[s] * 1000, 0.0), comp[s])

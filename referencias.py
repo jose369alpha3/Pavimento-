@@ -66,3 +66,16 @@ PREMISSAS = {
     "mobilizacao": 5.0,        # dias úteis
     "desmobilizacao": 3.0,     # dias úteis
 }
+
+# Chuva: número médio de dias com precipitação >= 1 mm em cada mês (jan a dez),
+# Cuiabá, Normais Climatológicas do INMET 1991-2020. Hipótese do app: cada um
+# desses dias é um dia de trabalho perdido (editável em "Ajustes do engenheiro").
+CHUVA_DIAS_MES = [16.3, 15.1, 14.6, 8.1, 3.8, 1.3, 1.0, 1.8, 4.7, 9.1, 11.2, 14.2]
+DIAS_NO_MES = [31, 28.25, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
+FONTE_CHUVA = ("INMET - Normais Climatológicas do Brasil 1991-2020, Cuiabá: número médio de "
+               "dias com precipitação >= 1 mm por mês")
+
+# Hora extra: CLT, art. 59, caput - no máximo 2 horas extras por dia; § 1º - pelo menos 50% a mais
+# (redação da Lei 13.467/2017). Constituição Federal, art. 7º, XIII - 8 h/dia e 44 h/semana.
+HORA_EXTRA_MAX_DIA = 2.0

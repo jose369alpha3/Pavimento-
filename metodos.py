@@ -14,8 +14,18 @@ def bissecao(f, a, b, eps=1e-4, max_iter=100):
 
     Exige f(a) e f(b) com sinais opostos (Teorema de Bolzano).
     Para quando (b - a) < eps. Raiz = ponto médio; erro <= (b - a)/2.
+
+    Invariante: f(a) tem sempre o sinal original de f(a), e f(b) tem o sinal
+    oposto OU vale zero. Por isso, se f(x) = 0 o método não para: continua
+    andando para a esquerda. Quando f é monótona, ele converge para a MENOR
+    raiz, mesmo que f tenha um trecho plano em zero (raiz não única).
+    'b_final' é o extremo com f(b) do lado oposto (ou zero): no prazo da obra,
+    é um alfa que com certeza cumpre o prazo, a menos de eps do menor possível.
     """
     fa, fb = f(a), f(b)
+    if fa == 0:
+        return {"status": "ok", "raiz": a, "b_final": a, "erro_max": 0.0, "iteracoes": 0,
+                "tabela": []}
     if fa * fb > 0:
         return {"status": "sem_troca_de_sinal", "fa": fa, "fb": fb, "tabela": []}
     tabela = []
@@ -25,14 +35,11 @@ def bissecao(f, a, b, eps=1e-4, max_iter=100):
         m = (a + b) / 2
         fm = f(m)
         tabela.append({"k": k, "a": a, "b": b, "x (meio)": m, "f(x)": fm, "b - a": b - a})
-        if fm == 0:
-            a = b = m
-            break
-        if fa * fm < 0:
+        if fm == 0 or fa * fm < 0:
             b, fb = m, fm
         else:
             a, fa = m, fm
-    return {"status": "ok", "raiz": (a + b) / 2, "erro_max": (b - a) / 2,
+    return {"status": "ok", "raiz": (a + b) / 2, "b_final": b, "erro_max": (b - a) / 2,
             "iteracoes": k, "tabela": tabela}
 
 

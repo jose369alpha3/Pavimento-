@@ -20,5 +20,23 @@ OK    levantamento = planejado em t=12.0: obtido 31.9533, esperado 31.9533
 OK    levantamento = planejado em t=20.5: obtido 31.9533, esperado 31.9533
 OK    levantamento = planejado em t=27.0: obtido 31.9533, esperado 31.9533
 OK    atraso de 1 km no aterro aumenta o prazo: obtido 1, esperado 1
+OK    antes x depois: prazo padrão (dias): obtido 33.9533, esperado 33.9533
+OK    antes x depois: +1 equipe no gargalo: obtido 24.896, esperado 24.896
+OK    antes x depois: bisseção em [1, 10] (alfa): obtido 1.409, esperado 1.409
+OK    antes x depois: bisseção em [1, 10] (iterações): obtido 17, esperado 17
+OK    antes x depois: reprogramação: obtido 35.5392, esperado 35.5392
+OK    calendário sem chuva = versão anterior: obtido 1, esperado 1
+OK    chuva 50%: 10 dias efetivos = 20 dias úteis: obtido 20, esperado 20
+OK    sábados: mesma quantidade de dias de trabalho: obtido 34, esperado 34
+OK    sábados: termina antes: obtido 1, esperado 1
+OK    limite folgado não muda o prazo: obtido 33.9533, esperado 33.9533
+OK    limite = ritmo de 1 equipe: 2 equipes não ganham: obtido 8, esperado 8
+OK    capacidade da etapa = min(n r, R): obtido 400, esperado 400
+OK    fornecimento travado: equipes não resolvem: obtido 1, esperado 1
+OK    bisseção com trecho plano: menor raiz: obtido 2, esperado 2
+OK    bisseção com trecho plano: f(b) <= 0: obtido 1, esperado 1
+OK    T(alfa) contínua: maior variação em passo 0,001 < 0,05 dia: obtido 1, esperado 1
+OK    hora extra: iterações = teto(log2(2/1e-4)): obtido 15, esperado 15
+OK    hora extra: b_final cumpre o prazo: obtido 1, esperado 1
 
 TODOS OS TESTES PASSARAM

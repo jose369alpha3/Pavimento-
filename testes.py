@@ -107,4 +107,77 @@ feitos = list(md.situacao(plano, 20.0)["km feitos"])
 feitos[1] -= 1.0
 confere("atraso de 1 km no aterro aumenta o prazo", float(md.reprogramar(et, 10, 250, 20.0, feitos, 3)["T"] > plano["T"]), 1.0)
 
+# =============================================================================
+# Versão 2: limite de fornecimento, chuva e hora extra
+# =============================================================================
+et0 = [dict(e, ritmo=md.ritmo_m_dia(e, PREMISSAS), equipes=1, espera=float(e["espera"] or 0))
+       for e in ETAPAS]
+MOB, DES, LIB = PREMISSAS["mobilizacao"], PREMISSAS["desmobilizacao"], PREMISSAS["liberacao_m"]
+
+# 15. Antes x depois: sem limite e sem chuva, os números da versão anterior não mudam
+#     (valores copiados da versão 1, rodada antes das alterações)
+res0 = md.calcular(et0, 10, LIB, MOB, DES)
+confere("antes x depois: prazo padrão (dias)", res0["T"], 33.953265030701175, 1e-12)
+ref0 = [dict(e) for e in et0]; ref0[md.gargalo(et0)]["equipes"] += 1
+confere("antes x depois: +1 equipe no gargalo", md.calcular(ref0, 10, LIB, MOB, DES)["T"],
+        24.895967171010305, 1e-12)
+b0 = mt.bissecao(lambda a: md.calcular(et0, 10, LIB, MOB, DES, alfa=a)["T"] - 27, 1, 10, eps=1e-4)
+confere("antes x depois: bisseção em [1, 10] (alfa)", b0["raiz"], 1.4090003967285156, 1e-12)
+confere("antes x depois: bisseção em [1, 10] (iterações)", b0["iteracoes"], 17, 0)
+sit0 = list(md.situacao(res0, 15)["km feitos"]); sit0[1] = 3.71
+confere("antes x depois: reprogramação", md.reprogramar(et0, 10, LIB, 15, sit0, DES)["T"],
+        35.53915949738242, 1e-12)
+
+# 16. Calendário sem chuva = contagem de dias úteis da versão anterior
+seg = dt.date(2026, 12, 7)
+cal = md.Calendario(seg, 5)
+iguais = all(cal.data(t) == md.data_do_tempo(t, seg, 5) for t in [0, 0.5, 1, 1.0001, 7.3, 33.95, 60])
+iguais &= all(cal.tempo_ate(seg + dt.timedelta(days=k)) == md.dias_uteis_ate(seg, seg + dt.timedelta(days=k), 5)
+              for k in range(0, 90, 7))
+confere("calendário sem chuva = versão anterior", float(iguais), 1.0)
+
+# 17. Chuva: perdendo 50% dos dias em todos os meses, 10 dias efetivos viram 20 dias úteis
+cal50 = md.Calendario(dt.date(2027, 3, 1), 5, [0.5] * 12)
+confere("chuva 50%: 10 dias efetivos = 20 dias úteis", cal50.dias_uteis(cal50.data(10.0)), 20, 0)
+
+# 18. Sábados: mesmo tempo de trabalho, termina antes no calendário
+c5, c6 = md.Calendario(seg, 5), md.Calendario(seg, 6)
+confere("sábados: mesma quantidade de dias de trabalho", c6.dias_uteis(c6.data(34.0)), 34, 0)
+confere("sábados: termina antes", float(c6.data(34.0) < c5.data(34.0)), 1.0)
+
+# 19. Limite de fornecimento acima de n r não muda nada
+et_lim = [dict(e, limite=10 * e["ritmo"]) for e in et0]
+confere("limite folgado não muda o prazo", md.calcular(et_lim, 10, LIB, MOB, DES)["T"], res0["T"], 1e-12)
+
+# 20. Limite = ritmo de 1 equipe: 2 equipes rendem o mesmo que 1 (etapa isolada, nº par de trechos)
+t1 = md.calcular([etapa("A", 250, 1)], 2.0, 250)["T"]
+t2 = md.calcular([dict(etapa("A", 250, 2), limite=250.0)], 2.0, 250)["T"]
+confere("limite = ritmo de 1 equipe: 2 equipes não ganham", t2, t1, 1e-12)
+confere("capacidade da etapa = min(n r, R)", md.capacidade(dict(etapa("A", 250, 3), limite=400.0)), 400.0, 1e-12)
+
+# 21. Gargalo travado pelo fornecimento: a sugestão de equipes para e diz qual etapa limitar
+et_trava = [dict(e) for e in et0]
+et_trava[1]["limite"] = et_trava[1]["ritmo"]          # aterro: fornecimento = 1 equipe
+s = md.sugerir_equipes(et_trava, 10, LIB, MOB, DES, 20.0)
+confere("fornecimento travado: equipes não resolvem", float(not s["cabe"] and s["limitada_por"] == "Aterro"), 1.0)
+
+# 22. Bisseção robusta: f com trecho plano em zero (raízes em [2, 3]) -> menor raiz
+plana = lambda x: 2 - x if x < 2 else (0.0 if x <= 3 else 3 - x)
+bp = mt.bissecao(plana, 1.0, 4.0, eps=1e-8)
+confere("bisseção com trecho plano: menor raiz", bp["b_final"], 2.0, 1e-7)
+confere("bisseção com trecho plano: f(b) <= 0", float(plana(bp["b_final"]) <= 0), 1.0)
+
+# 23. T(alfa) sem saltos, mesmo com limite de fornecimento (alfa em passos de 0,001)
+et_c = [dict(e) for e in et0]; et_c[7]["limite"] = 1.05 * et_c[7]["ritmo"]; et_c[7]["equipes"] = 2
+alfas = [1 + 0.001 * k for k in range(2001)]
+Tc = [md.calcular(et_c, 10, LIB, MOB, DES, alfa=a)["T"] for a in alfas]
+salto = max(abs(x - y) for x, y in zip(Tc, Tc[1:]))
+confere("T(alfa) contínua: maior variação em passo 0,001 < 0,05 dia", float(salto < 0.05), 1.0)
+
+# 24. Hora extra: em [1, 24/H] a bisseção acha o menor alfa e o número de iterações previsto
+bh = mt.bissecao(lambda a: md.calcular(et0, 10, LIB, MOB, DES, alfa=a)["T"] - 27, 1, 3, eps=1e-4)
+confere("hora extra: iterações = teto(log2(2/1e-4))", bh["iteracoes"], math.ceil(math.log2(2 / 1e-4)), 0)
+confere("hora extra: b_final cumpre o prazo",
+        float(md.calcular(et0, 10, LIB, MOB, DES, alfa=bh["b_final"])["T"] <= 27), 1.0)
+
 print("\nTODOS OS TESTES PASSARAM" if falhas == 0 else f"\n{falhas} TESTE(S) FALHARAM")
