@@ -16,11 +16,32 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+import importlib
+import os
+import threading
+
 import metodos as mt
 import modelo as md
+import referencias
+
+
+# O Streamlit Cloud atualiza os arquivos do GitHub sem reiniciar o Python: os módulos já
+# importados continuam na memória na versão antiga (causa do ImportError de URL_APP e de
+# ETAPAS_RIGIDO). Se algum arquivo mudou no disco, os três são recarregados, nesta ordem
+# (modelo importa de referencias). Na primeira execução recarrega uma vez, sem custo visível.
+@st.cache_resource
+def _trava_recarga():
+    return threading.Lock()
+
+
+with _trava_recarga():
+    _mods = (referencias, md, mt)
+    if any(getattr(m, "_mtime_carregado", None) != os.path.getmtime(m.__file__) for m in _mods):
+        for _m in _mods:
+            importlib.reload(_m)
+            _m._mtime_carregado = os.path.getmtime(_m.__file__)
 from referencias import (CHUVA_DIAS_MES, DESCRICOES, DIAS_NO_MES, ETAPAS, ETAPAS_RIGIDO, FONTE_CHUVA,
                          FONTE_SICRO, HORA_EXTRA_MAX_DIA, MESES, MUNICIPIOS, PREMISSAS, TIPOS)
-import referencias
 
 st.set_page_config(page_title="Cronograma de Pavimentação", page_icon="🛣️", layout="centered")
 

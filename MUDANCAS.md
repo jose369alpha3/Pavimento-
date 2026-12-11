@@ -10,6 +10,12 @@
 | **Cenário pessimista:** término com as equipes rendendo 90% do SICRO (editável) | `app.py`, planilha (aba Resumo) | Dá uma faixa de prazo em vez de uma data só. O fornecimento não muda no cenário |
 | Material da camada (BGS, solo-brita, etc.) **ficou fora** | — | Mudaria o app de cronograma para dimensionamento. A produção e a espera de cada etapa já são editáveis na tabela do SICRO |
 
+**Correção do deploy (11/12):** o Streamlit Cloud atualiza os arquivos do GitHub sem reiniciar o
+Python, e os módulos já importados (`referencias`, `modelo`, `metodos`) ficavam na versão antiga na
+memória. Era essa a causa do `ImportError` de `URL_APP` (07:40) e de `ETAPAS_RIGIDO` (08:33): os
+arquivos certos estavam no GitHub nas duas vezes. O `app.py` agora recarrega os três quando algum
+arquivo muda no disco (reproduzido e testado localmente com o observador de arquivos desligado).
+
 **Números padrão mudam pouco:** o aterro passou de 3.000 para 3.047 m³/km, o que soma 0,35 dia de
 trabalho na obra de exemplo (33,95 → 34,30). Testes 35 a 41 cobrem a versão 3.3 (78 conferências).
 
