@@ -1,3 +1,19 @@
+# Mudanças da versão 3.1
+
+Motivo: depois da apresentação, a tela fica só com o que é aplicável na obra. A matemática
+continua rodando por trás (bisseção na hora extra, quadrados mínimos no ritmo real) e documentada
+em `MODELAGEM.md` e `testes.py`.
+
+| O que mudou | Onde | Por quê |
+|---|---|---|
+| Saiu a demonstração da bisseção (gráfico f(α), tabela de iterações, Posição Falsa) | `app.py` | Servia à banca, não à obra |
+| Saíram as equações dos quadrados mínimos no acompanhamento | `app.py` | Idem; o ritmo real continua sendo calculado |
+| "Como o app calcula" virou "Premissas e fontes", sem fórmulas | `app.py` | Quem usa precisa saber de onde vêm os números, não a dedução |
+| Feriados ligados por padrão (Cuiabá + Carnaval) | `app.py` | É o caso real; pode ser desligado |
+| Tabela de levantamentos começa vazia | `app.py` | Os valores de exemplo podiam ser confundidos com medição |
+| **Correção:** levantamento feito durante a mobilização adiantava o término | `modelo.py: reprogramar` | O resto da mobilização era ignorado; agora o reinício nunca é antes do fim dela (teste 34) |
+| "Igual ao planejado" aparecia com seta vermelha | `app.py` | Ajuste visual |
+
 # Mudanças da versão 3
 
 Motivo: deixar o cronograma mais parecido com a obra. Na versão 2, várias equipes de uma etapa

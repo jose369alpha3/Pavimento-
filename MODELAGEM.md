@@ -112,7 +112,7 @@ efetivo. Cada dia de trabalho d do calendário vale
 $$w(d) = 1 - \frac{c_{m(d)}}{D_{m(d)}}$$
 
 dias efetivos, em que c_m é o número médio de dias com chuva ≥ 1 mm do mês e D_m o número de dias
-do mês (INMET, Cuiabá, 1991-2020). Feriados (opcionais, versão 3) não são dias de trabalho, como o
+do mês (INMET, Cuiabá, 1991-2020). Feriados (versão 3; ligados por padrão desde a 3.1) não são dias de trabalho, como o
 fim de semana: nacionais (Leis 662/1949, 6.802/1980 e 14.759/2023), Sexta-feira Santa (Páscoa − 2,
 feriado religioso municipal, Lei 9.093/1995), os de Cuiabá (8/4, Corpus Christi = Páscoa + 60,
 8/12) ou de Várzea Grande (15/5) e, se marcado, o Carnaval (ponto facultativo). A Páscoa é
@@ -186,7 +186,8 @@ passos previsível e no controle do lado da raiz (b sempre cumpre o prazo).
 
 No levantamento de campo, o encarregado informa os km concluídos de cada etapa. O app compara com
 o planejado para aquela data e refaz a previsão: o que já foi feito fica pronto no instante do
-levantamento t₀, e o que falta é programado pela mesma regra da seção 4, começando em t₀.
+levantamento t₀, e o que falta é programado pela mesma regra da seção 4, começando em t₀ (ou no
+fim da mobilização, se o levantamento for feito antes dele).
 
 Com dois ou mais levantamentos de uma etapa (pontos tᵢ, kᵢ: tempo de trabalho efetivo até a data
 e km concluídos), o ritmo
@@ -240,6 +241,7 @@ pontos se alinham.
 | Sexta-feira Santa e Corpus Christi 2026; Carnaval 2027 | 03/04, 04/06; 08 e 09/02 |
 | 34 dias de trabalho a partir de 07/12/2026, sem chuva | 21/01/2027 sem feriados; 25/01/2027 com Natal e Ano-Novo (conferido à mão) |
 | Feriado num sábado (15/05/2027, Várzea Grande) | não muda a data |
+| **Versão 3.1:** levantamento feito durante a mobilização, nada executado | mesma previsão do planejado |
 
 ## 8. Hipóteses e limitações
 
@@ -252,7 +254,7 @@ pontos se alinham.
   (hipótese simples: chuvas fracas que não param a obra compensam chuvas fortes que param mais de
   um dia). O SICRO (Manual de Custos, 2ª ed., vol. 04) tem um fator de dias paralisados por chuva
   por região; usá-lo no lugar da média do INMET é a melhoria natural.
-- Feriados são opcionais e cobrem só os nacionais, a Sexta-feira Santa e os municipais de Cuiabá e
+- Feriados (ligados por padrão, podem ser desligados) cobrem só os nacionais, a Sexta-feira Santa e os municipais de Cuiabá e
   Várzea Grande (listas conferidas em dez/2026). Outros municípios: só os nacionais.
 - Hora extra rende como hora normal, até 2 h por dia (CLT, art. 59); custa no mínimo 50% a mais
   (art. 59, § 1º).

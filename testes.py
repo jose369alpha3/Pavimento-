@@ -246,4 +246,11 @@ c_n = md.Calendario(dt.date(2027, 5, 3), 5, None, md.feriados([2027]))
 c_vg = md.Calendario(dt.date(2027, 5, 3), 5, None, md.feriados([2027], "Várzea Grande"))
 confere("feriado no sábado não muda a data", float(c_n.data(20.0) == c_vg.data(20.0)), 1.0)
 
+# 34. Levantamento durante a mobilização (nada feito ainda) = mesma previsão do planejado
+#     (correção da versão 3.1: antes o app ignorava o resto da mobilização e adiantava o término)
+et_m = [dict(e, espera=0.0) for e in et0]
+plano_m = md.calcular(et_m, 10, LIB, MOB, DES)
+confere("levantamento na mobilização = planejado",
+        md.reprogramar(et_m, 10, LIB, 2.0, [0.0] * len(et_m), DES, None, MOB)["T"], plano_m["T"], 1e-9)
+
 print("\nTODOS OS TESTES PASSARAM" if falhas == 0 else f"\n{falhas} TESTE(S) FALHARAM")

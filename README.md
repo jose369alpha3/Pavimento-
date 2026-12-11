@@ -13,6 +13,8 @@ onde cada equipe deve estar. Projeto da disciplina de Cálculo Numérico (UFMT).
 3. O resultado aparece abaixo: data de término, etapa que segura a obra, situação num dia
    escolhido, gráfico de avanço, cronograma por etapa e planilha Excel.
 4. Acompanhamento: informe o levantamento de campo e veja a nova previsão de término.
+5. Em "Premissas e fontes": ritmo de cada etapa, larguras, fontes e hipóteses. A dedução
+   matemática e a validação ficam em `MODELAGEM.md` e `testes.py`.
 
 ## Modelo matemático
 - Ritmo de cada equipe (m/dia) = produção do SICRO por hora × horas por dia ÷ serviço por metro,
@@ -21,7 +23,7 @@ onde cada equipe deve estar. Projeto da disciplina de Cálculo Numérico (UFMT).
 - Cronograma: S(j,s) = max(F(j−1,s) + espera, F(j, s − 1)); F = S + comprimento/(equipes × ritmo).
 - Limite de fornecimento: a etapa rende min(equipes × ritmo, fornecimento).
 - Calendário com chuva: cada dia vale 1 − (dias de chuva do mês ÷ dias do mês), com as normais
-  do INMET para Cuiabá. Feriados opcionais (nacionais, Sexta-feira Santa, Cuiabá ou Várzea Grande,
+  do INMET para Cuiabá. Feriados ligados por padrão (nacionais, Sexta-feira Santa, Cuiabá ou Várzea Grande,
   Carnaval), com a Páscoa calculada pelo algoritmo de Meeus/Jones/Butcher.
 - Prazo: mais equipes (respeitando o fornecimento e o máximo por frente), hora extra calculada por bisseção
   (Ruggiero & Lopes, cap. 2; menor α com T(α) ≤ prazo, limite de 2 h/dia da CLT) e sábados;

@@ -59,5 +59,6 @@ OK    Consciência Negra é nacional: obtido 1, esperado 1
 OK    34 dias sem feriados -> 21/01/2027: obtido 1, esperado 1
 OK    34 dias com feriados -> 25/01/2027: obtido 1, esperado 1
 OK    feriado no sábado não muda a data: obtido 1, esperado 1
+OK    levantamento na mobilização = planejado: obtido 31.9533, esperado 31.9533
 
 TODOS OS TESTES PASSARAM

@@ -70,7 +70,7 @@ dias_semana = 5 if dias_txt == "Segunda a sexta" else 6
 usar_chuva = st.checkbox("Descontar os dias de chuva (média de Cuiabá)", value=True,
                          help="Usa o número médio de dias de chuva de cada mês (INMET). "
                               "Obra começando na época das chuvas demora mais.")
-usar_feriados = st.checkbox("Descontar feriados", value=False,
+usar_feriados = st.checkbox("Descontar feriados", value=True,
                             help="Feriados nacionais e Sexta-feira Santa, mais os do município escolhido. "
                                  "Feriado que cai em dia de trabalho vira dia parado.")
 municipio, parar_carnaval = MUNICIPIOS[-1], False
@@ -279,7 +279,7 @@ if prazo is not None:
                 st.markdown(f"**Opção 2 — hora extra:** **{br(h_extra, 1)} h extras por dia** em todas "
                             f"as etapas (equipes e fornecimento). O limite da CLT é de "
                             f"{br(HORA_EXTRA_MAX_DIA, 0)} h por dia, e a hora extra custa no mínimo 50% "
-                            "a mais. Cálculo pela bisseção, explicado no fim da página.")
+                            "a mais.")
             else:
                 st.markdown(f"**Opção 2 — hora extra:** precisaria de {br(h_extra, 1)} h extras por "
                             f"dia, acima do limite de {br(HORA_EXTRA_MAX_DIA, 0)} h por dia da CLT. "
@@ -387,24 +387,20 @@ if st.checkbox("Informar um levantamento de campo"):
                        "Confira o levantamento.")
 
     st.markdown("**Ritmo real de uma etapa (opcional).** Com 2 ou mais levantamentos da mesma "
-                "etapa, o app traça a reta que melhor passa pelos pontos (quadrados mínimos) e "
-                "usa a inclinação dela como ritmo real.")
+                "etapa, o app traça a reta que melhor passa pelos pontos e usa a inclinação dela "
+                "como ritmo real.")
     nomes = [e["nome"] for e in etapas]
     sel = st.selectbox("Etapa", nomes, index=g)
     js = nomes.index(sel)
-    t_ini = math.ceil(float(res["S"][js, 0]))
-    ex_t = [t_ini + k for k in (3, 6, 9)]
-    exemplo = pd.DataFrame({
-        "Data": [cal.data(t) for t in ex_t],
-        "km feitos": [round(f * float(md.situacao(res, t).loc[js, "km feitos"]), 2)
-                      for f, t in zip((0.82, 0.88, 0.84), ex_t)]})
+    vazio = pd.DataFrame({"Data": pd.Series(dtype="datetime64[ns]"),
+                          "km feitos": pd.Series(dtype="float64")})
     hist = st.data_editor(
-        exemplo, num_rows="dynamic", hide_index=True, key=f"hist_{sel}",
+        vazio, num_rows="dynamic", hide_index=True, key=f"hist_{sel}",
         column_config={"Data": st.column_config.DateColumn("Data", format="DD/MM/YYYY"),
                        "km feitos": st.column_config.NumberColumn(
                            "km feitos", min_value=0.0, max_value=float(extensao), step=0.05,
                            format="%.2f")})
-    st.caption("Valores de exemplo (cerca de 85% do planejado). Substitua pelos levantamentos reais.")
+    st.caption("Toque na linha vazia da tabela para acrescentar um levantamento (data e km feitos).")
     h = hist.dropna()
     ritmo_real = None
     if len(h) >= 2:
@@ -435,27 +431,21 @@ if st.checkbox("Informar um levantamento de campo"):
                 fq.update_xaxes(tickvals=ticks, ticktext=rotulos, range=[0, xmax])
                 fq.update_yaxes(title="km concluídos", range=[0, extensao * 1.05])
                 st.plotly_chart(estilo(fq, 340), config=SEM_BARRA)
-                with st.expander("Como o ritmo real é calculado (quadrados mínimos)"):
-                    st.latex(r"\min_{a,b}\sum_i \left(k_i - a - b\,t_i\right)^2")
-                    st.latex(r"\begin{bmatrix} n & \sum t_i \\ \sum t_i & \sum t_i^2 \end{bmatrix}"
-                             r"\begin{bmatrix} a \\ b \end{bmatrix} = "
-                             r"\begin{bmatrix} \sum k_i \\ \sum t_i k_i \end{bmatrix}")
-                    st.caption("t = dias úteis desde o início; k = km concluídos. O sistema das "
-                               "equações normais é resolvido por Eliminação de Gauss (Ruggiero & "
-                               f"Lopes, caps. 3 e 6). Aqui: a = {br(q['a'], 4)}, b = {br(q['b'], 4)} "
-                               f"km/dia útil.")
     usar_real = ritmo_real is not None and st.checkbox("Usar o ritmo real dessa etapa na nova previsão",
                                                        value=True)
     ritmos = [e["ritmo"] for e in etapas]
     if usar_real:
         ritmos[js] = ritmo_real / etapas[js]["equipes"]
-    novo = md.reprogramar(etapas, extensao, lib, t_lev, feitos, desmob, ritmos)
+    novo = md.reprogramar(etapas, extensao, lib, t_lev, feitos, desmob, ritmos, mob)
     fim_novo = cal.data(novo["T"])
     du_novo = cal.dias_uteis(fim_novo)
     dif_du = du_novo - du_total
-    st.metric("Nova previsão de término", dmy(fim_novo),
-              f"{dif_du:+d} dias úteis em relação ao planejado" if dif_du else "igual ao planejado",
-              delta_color="inverse")
+    if dif_du:
+        st.metric("Nova previsão de término", dmy(fim_novo),
+                  f"{dif_du:+d} dias úteis em relação ao planejado", delta_color="inverse")
+    else:
+        st.metric("Nova previsão de término", dmy(fim_novo), "igual ao planejado",
+                  delta_color="off", delta_arrow="off")
     if prazo is not None:
         if novo["T"] <= prazo_t + 1e-9:
             st.success(f"Com essa previsão, a obra cabe no prazo de {dmy(prazo)}.")
@@ -494,117 +484,37 @@ st.download_button("📥 Baixar cronograma (Excel)", buf.getvalue(),
                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                    type="primary")
 
-# ------------------------------------------------------------------ MATEMÁTICA
-with st.expander("📐 Como o app calcula (modelo matemático)"):
-    st.markdown("**1. Ritmo de cada equipe** — produção do SICRO por hora convertida em metros "
-                "de pista por dia:")
-    st.latex(r"r_j = \frac{P_j \cdot H}{q_j}\quad\left[\frac{\text{m}}{\text{dia}}\right]")
-    st.caption("P = produção da equipe (SICRO, por hora); H = horas por dia; q = serviço por metro "
-               "de rodovia (m², m³ ou t por m, conforme a largura da etapa, a espessura e a densidade). "
-               "Largura: limpeza na largura de limpeza; regularização, sub-base, base e imprimação na "
-               "plataforma (pista + acostamentos); ligante e CBUQ na pista.")
-    st.dataframe(pd.DataFrame([{"Etapa": e["nome"], "Largura (m)": br(e["largura_m"], 1),
-                                "P (por h)": f"{br(e['producao_h'], 2)} {e['unidade']}",
-                                "q (por m)": f"{br(e['servico_por_m'], 3)} {e['unidade']}",
-                                "r (m/dia)": round(e["ritmo"]),
-                                "R (m/dia)": br(e["limite"], 0) if e["limite"] else "sem limite"}
+# ------------------------------------------------------------------ PREMISSAS
+with st.expander("📄 Premissas e fontes"):
+    st.markdown("**Ritmo de cada etapa** (1 equipe; a etapa rende o número de equipes vezes esse "
+                "ritmo, até o fornecimento máximo)")
+    st.dataframe(pd.DataFrame([{"Etapa": e["nome"], "SICRO": e["codigo"],
+                                "Largura (m)": br(e["largura_m"], 1),
+                                "Produção por hora": f"{br(e['producao_h'], 2)} {e['unidade']}",
+                                "Ritmo (m/dia)": round(e["ritmo"]),
+                                "Fornecimento (m/dia)": br(e["limite"], 0) if e["limite"] else "sem limite"}
                                for e in etapas]), hide_index=True)
-    st.markdown("**Limite de fornecimento** — a etapa inteira não passa do que a usina, a frota ou a "
-                "jazida entrega por dia (R, na mesma conta do ritmo). Com n equipes:")
-    st.latex(r"P_{etapa} = \min(n_j\, r_j,\; R_j),\qquad R_j = \frac{C_j \cdot H}{q_j}")
-    st.caption("C = fornecimento máximo por hora (ex.: CBUQ: capacidade da usina em t/h). Quando "
-               "n r ≥ R, mais equipes não aumentam o ritmo.")
-
-    st.markdown("**2. Cronograma em fluxo** — a rodovia é dividida em trechos de comprimento "
-                f"L = {br(lib, 0)} m. A etapa j começa no trecho s quando a etapa anterior terminou "
-                "esse trecho (mais a espera) **e** a própria etapa terminou o trecho anterior. As n "
-                "equipes de uma etapa trabalham juntas, na mesma frente:")
-    st.latex(r"S_{j,s} = \max\left(F_{j-1,s} + e_{j-1},\; F_{j,\,s-1}\right),\qquad "
-             r"F_{j,s} = S_{j,s} + \frac{L_s}{\alpha\, \min(n_j\, r_j,\, R_j)}")
-    st.latex(r"T(\alpha) = \max_{j,s} F_{j,s} + T_{desmob}")
-    st.caption("n = número de equipes da etapa (até o máximo por frente); e = espera (cura); "
-               "α = fator de horas: multiplica "
-               "as horas produtivas de equipes e fornecimento (α = 1 no cronograma normal; "
-               "α = (H + h_extra)/H com hora extra). Essa regra é a passagem de ida do CPM aplicada "
-               "à rede etapa × trecho. Os tempos estão em dias de trabalho efetivo; o calendário "
-               "converte em datas (item 4).")
-
-    a_max = 24.0 / p["horas_dia"]
-    st.markdown("**3. Bisseção — hora extra necessária para um prazo** (Ruggiero & Lopes, cap. 2)")
-    st.latex(r"f(\alpha) = T(\alpha) - T_{meta} = 0,\qquad \alpha \in [1,\; 24/H]")
-    st.caption("Cada caminho da rede dura c + d/α (c: mobilização, esperas; d: trechos divididos "
-               "pelo ritmo). T(α) é o máximo desses termos: contínua e estritamente decrescente, "
-               "então, se f(1) > 0 e f(24/H) < 0, há uma única raiz (Bolzano). A bisseção foi escrita "
-               "para achar o MENOR α com f(α) ≤ 0 (mantém f(a) > 0 ≥ f(b)): continua correta mesmo "
-               "se f tiver trechos planos. f não usa datas nem arredonda dias, por isso não tem saltos.")
-    meta_demo = st.number_input("Prazo para a demonstração (dias de trabalho)", min_value=1,
-                                value=max(1, int(round(0.8 * T))), step=1)
-    f_demo = lambda a: md.calcular(etapas, extensao, lib, mob, desmob, alfa=a)["T"] - meta_demo
-    bis = mt.bissecao(f_demo, 1.0, a_max, eps=1e-4)
-    if bis["status"] != "ok":
-        if f_demo(1.0) <= 0:
-            st.write("Com α = 1 o prazo já é atendido: f(1) ≤ 0, não há raiz no intervalo.")
-        else:
-            st.write("f(1) e f(24/H) têm o mesmo sinal: nem com 24 h por dia o prazo é atingido.")
-    else:
-        fp = mt.falsa_posicao(f_demo, 1.0, a_max, eps=1e-4)
-        c1, c2 = st.columns(2)
-        previsto = math.ceil(math.log2((a_max - 1.0) / 1e-4))
-        c1.metric("α* (bisseção)", br(bis["raiz"], 4),
-                  f"= {br((bis['b_final'] - 1) * p['horas_dia'], 2)} h extras por dia",
-                  delta_color="off", delta_arrow="off")
-        c2.metric("Iterações da bisseção", bis["iteracoes"], f"previsto: {previsto}",
-                  delta_color="off", delta_arrow="off")
-        aa = np.linspace(1.0, a_max, 120)
-        figa = go.Figure(go.Scatter(x=aa, y=[f_demo(a) for a in aa], mode="lines", name="f(α)"))
-        figa.add_hline(y=0, line_color="#868e96")
-        figa.add_trace(go.Scatter(x=[bis["raiz"]], y=[0], mode="markers", name="raiz",
-                                  marker=dict(size=11, color="#c92a2a", symbol="x")))
-        figa.update_layout(showlegend=False)
-        figa.update_xaxes(title="α (fator de horas)")
-        figa.update_yaxes(title="f(α) (dias de trabalho)")
-        st.plotly_chart(estilo(figa, 300), config=SEM_BARRA)
-        tb = pd.DataFrame(bis["tabela"]).round(5)
-        st.dataframe(tb, hide_index=True)
-        st.caption("Critério de parada: b − a < ε = 10⁻⁴. O número de iterações da bisseção é "
-                   "conhecido antes de começar: k ≥ log₂((b − a)/ε).")
-        if fp["status"] == "ok":
-            if fp["iteracoes"] > bis["iteracoes"]:
-                txt_fp = ("precisou de mais iterações: como T(α) é convexa, um dos extremos do "
-                          "intervalo fica parado e a convergência fica lenta.")
-            else:
-                txt_fp = ("convergiu em menos iterações neste caso, mas não tem número de iterações "
-                          "garantido de antemão; quando um extremo fica parado, pode ficar lenta.")
-            st.markdown(f"**Comparação — Posição Falsa** (cap. 2, critério |f(x)| < 10⁻⁴ dia): "
-                        f"raiz {br(fp['raiz'], 4)} em {fp['iteracoes']} iterações. Ela {txt_fp}")
-
-    st.markdown("**4. Calendário com chuva e feriados** — feriados (se marcados) não são dias de "
-                "trabalho, como o fim de semana. Cada dia de trabalho d vale w(d) = 1 − c(m)/D(m) "
-                "dias efetivos, em que c(m) é o número médio de dias de chuva do mês e D(m) os dias "
-                "do mês. A data de término é o primeiro dia em que o acumulado de w alcança T:")
-    st.latex(r"\text{término} = \min\{\, d : \textstyle\sum_{d' \le d} w(d') \ge T \,\}")
-    st.caption(f"Fonte: {FONTE_CHUVA}. Em Cuiabá, janeiro perde cerca de metade dos dias; julho, "
-               "cerca de 3%. Por isso a mesma obra demora mais começando em dezembro do que em maio.")
-
-    st.markdown("**5. Quadrados mínimos (acompanhamento)** — no passo 7, o ritmo real de uma "
-                "etapa é a inclinação da reta ajustada aos levantamentos de campo (Ruggiero & Lopes, "
-                "cap. 6), resolvida por eliminação de Gauss (cap. 3); a nova previsão usa esse ritmo "
-                "a partir do que já foi feito.")
-    st.markdown("**6. Hipóteses**")
-    st.markdown("- Produções do SICRO supõem trabalho contínuo; o fornecimento só limita se for informado.\n"
-                "- Com limite de fornecimento, as equipes da etapa dividem o material igualmente.\n"
-                "- Chuva pela média do mês: cada dia com chuva ≥ 1 mm é um dia perdido, igual para "
-                "todas as etapas. Feriados: opcionais (nacionais, Sexta-feira Santa e os de Cuiabá "
-                "ou Várzea Grande; Carnaval à parte).\n"
-                "- As equipes de uma etapa trabalham juntas na mesma frente, sem se atrapalhar, até o "
-                "máximo por frente (critério de campo do app).\n"
-                "- Larguras: camadas e imprimação na plataforma (pista + acostamentos); ligante e CBUQ "
-                "na pista; limpeza na largura do projeto. Espessuras: do projeto de pavimento.\n"
-                "- Hora extra rende como hora normal e vale para equipes e fornecimento (CLT: até 2 h por dia).\n"
-                "- Ritmo constante ao longo da obra; trechos de mesmo comprimento.\n"
-                "- Terraplenagem representada pela compactação do aterro (volume do projeto); "
-                "escavação e transporte entram pelo limite de fornecimento.\n"
-                "- O cronograma é o planejado; o executado entra pelo levantamento de campo (passo 7).")
+    st.markdown(
+        "- **Produções:** composições do SICRO/DNIT, que supõem trabalho contínuo. O fornecimento "
+        "(usina, caminhões, jazida) só limita se for informado nos ajustes.\n"
+        "- **Larguras:** limpeza na largura do projeto; regularização, sub-base, base e imprimação na "
+        "plataforma (pista + acostamentos, DNIT 151/2010-ES); ligante e CBUQ na pista. Espessuras: do "
+        "projeto de pavimento.\n"
+        f"- **Trechos:** a equipe seguinte entra quando a anterior libera {br(lib, 0)} m. As equipes de "
+        "uma etapa trabalham juntas, na mesma frente, até o máximo por frente (critério de campo do "
+        "app, não norma).\n"
+        "- **Chuva:** média de dias com chuva ≥ 1 mm de cada mês em Cuiabá (INMET, normais "
+        "1991–2020); cada dia de chuva é um dia perdido para todas as etapas.\n"
+        "- **Feriados:** nacionais, Sexta-feira Santa e os do município escolhido (Cuiabá: 8/4, "
+        "Corpus Christi e 8/12; Várzea Grande: 15/5). Carnaval é opcional.\n"
+        "- **Hora extra:** rende como hora normal, até 2 h por dia (CLT, art. 59), e custa no mínimo "
+        "50% a mais.\n"
+        "- **Terraplenagem:** representada pela compactação do aterro (volume do projeto); escavação "
+        "e transporte entram pelo fornecimento.\n"
+        "- **Ritmo constante** ao longo da obra. O cronograma é o planejado; o executado entra pelo "
+        "levantamento de campo (passo 7).")
+    st.caption(f"Fontes: {FONTE_SICRO}; {FONTE_CHUVA}. Modelo matemático completo e testes: "
+               "MODELAGEM.md e testes.py no repositório.")
 
 st.caption(f"Produções de referência: {FONTE_SICRO}. Resultado é estimativa de planejamento, "
            "não substitui o projeto executivo.")
