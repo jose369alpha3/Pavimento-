@@ -58,6 +58,47 @@ def largura_da_etapa(etapa, p):
     return pista
 
 
+def metros_de_junta_por_m(p):
+    """Metros de junta serrada por metro de rodovia (pavimento rígido).
+
+    Transversais: a largura da pista a cada espaçamento de juntas. Longitudinais:
+    uma entre cada par de faixas de 3,5 m (pista de 7 m = 1 junta longitudinal)."""
+    pista = p["largura"]
+    faixas = max(1, round(pista / 3.5))
+    return pista / p["esp_junta"] + (faixas - 1)
+
+
+def aterro_por_km_secao(p):
+    """Volume de aterro (m³ por km) estimado pela seção trapezoidal média.
+
+    V = 1000 x f x (B h + n h²): B = plataforma (pista + 2 acostamentos), h = altura
+    média do aterro, n = talude (horizontal por 1 vertical), f = fração da extensão
+    em aterro. É estimativa; o certo é o volume do projeto de terraplenagem."""
+    B = p["largura"] + 2 * p.get("acostamento", 0.0)
+    h, n, f = p["altura_aterro"], p["talude_aterro"], p["frac_aterro"]
+    return 1000.0 * f * (B * h + n * h * h)
+
+
+def fatores_por_trecho(extensao_km, liberacao_m, trechos, padrao_m3_km):
+    """Volume de aterro variando ao longo da rodovia.
+
+    trechos = lista de (km inicial, km final, m³ por km) informados pelo usuário;
+    onde não houver trecho informado vale padrao_m3_km. Retorna (fator de cada
+    trecho de cálculo, volume médio em m³/km). O fator multiplica a duração do
+    trecho; o volume médio entra no ritmo, então a média dos fatores é 1."""
+    comp, km0, km1 = dividir_trechos(extensao_km, liberacao_m)
+    q = np.full(len(comp), float(padrao_m3_km))
+    for s, (a, b) in enumerate(zip(km0, km1)):
+        meio = (a + b) / 2
+        for ini, fim, m3 in trechos:
+            if ini <= meio < fim:
+                q[s] = float(m3)
+    media = float((q * comp).sum() / comp.sum())
+    if media <= 0:
+        return np.ones(len(comp)), 0.0
+    return q / media, media
+
+
 def metros_por_unidade(etapa, p):
     """Quanto de serviço (m², m³ ou t) existe em 1 metro de rodovia."""
     medida = etapa["medida"]
@@ -67,6 +108,8 @@ def metros_por_unidade(etapa, p):
         return largura_da_etapa(etapa, p) * p[etapa["espessura"]]
     if medida == "massa":
         return largura_da_etapa(etapa, p) * p[etapa["espessura"]] * p["densidade"]
+    if medida == "junta":
+        return metros_de_junta_por_m(p)
     if medida == "aterro":
         return p["aterro_por_km"] / 1000.0
     if medida == "faixa":
@@ -132,14 +175,25 @@ def calcular(etapas, extensao_km, liberacao_m, mobilizacao=0.0, desmobilizacao=0
     F = np.zeros((J, n_tr))
     for j, e in enumerate(etapas):
         v = ritmo_equipe(e, alfa) * max(1, int(e["equipes"]))   # n equipes juntas
+        fator = e.get("fator")                                   # volume variável por trecho
+        k = folga_em_trechos(e, liberacao_m)                     # folga mínima à frente
         for s in range(n_tr):
-            a = F[j - 1, s] + etapas[j - 1]["espera"] if j > 0 else mobilizacao
+            a = F[j - 1, min(s + k, n_tr - 1)] + etapas[j - 1]["espera"] if j > 0 else mobilizacao
             b = F[j, s - 1] if s >= 1 else mobilizacao
             S[j, s] = max(a, b)
-            F[j, s] = S[j, s] + comp[s] / v
+            F[j, s] = S[j, s] + comp[s] * (1.0 if fator is None else fator[s]) / v
     T = float(F.max()) + desmobilizacao
     return {"S": S, "F": F, "T": T, "comp": comp, "km0": km0, "km1": km1, "etapas": etapas,
             "mobilizacao": mobilizacao, "desmobilizacao": desmobilizacao}
+
+
+def folga_em_trechos(e, liberacao_m):
+    """Quantos trechos a etapa anterior precisa estar à frente (além do trecho atual).
+
+    Ex.: as placas de concreto só começam com cerca de 1 dia de sub-base pronta,
+    para a vibroacabadora não parar (DNIT 049/2013-ES: alimentação contínua)."""
+    folga = e.get("folga_m") or 0.0
+    return int(math.ceil(folga / liberacao_m - 1e-9)) if folga > 0 else 0
 
 
 def gargalo(etapas):
@@ -404,16 +458,19 @@ def reprogramar(etapas, extensao_km, liberacao_m, t0, feitos_km, desmobilizacao=
     for j, e in enumerate(etapas):
         n = max(1, int(e["equipes"]))
         v = n * (ritmo_equipe(e) if ritmos is None else ritmo_equipe(dict(e, ritmo=ritmos[j])))
+        fator = e.get("fator")
+        k = folga_em_trechos(e, liberacao_m)
         for s in range(n_tr):
             feito_m = min(max(feitos_km[j] * 1000 - km0[s] * 1000, 0.0), comp[s])
             falta = comp[s] - feito_m
             if falta <= 1e-9:
                 F[j, s], pronto[j, s] = t0, True
                 continue
-            if j == 0 or pronto[j - 1, s]:
+            s_lib = min(s + k, n_tr - 1)
+            if j == 0 or pronto[j - 1, s_lib]:
                 a = t_ini
             else:
-                a = F[j - 1, s] + etapas[j - 1]["espera"]
+                a = F[j - 1, s_lib] + etapas[j - 1]["espera"]
             b = F[j, s - 1] if s >= 1 else t_ini
-            F[j, s] = max(a, b, t_ini) + falta / v
+            F[j, s] = max(a, b, t_ini) + falta * (1.0 if fator is None else fator[s]) / v
     return {"T": float(F.max()) + desmobilizacao, "F": F}

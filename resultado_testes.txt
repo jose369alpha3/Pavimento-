@@ -60,5 +60,22 @@ OK    34 dias sem feriados -> 21/01/2027: obtido 1, esperado 1
 OK    34 dias com feriados -> 25/01/2027: obtido 1, esperado 1
 OK    feriado no sábado não muda a data: obtido 1, esperado 1
 OK    levantamento na mobilização = planejado: obtido 31.9533, esperado 31.9533
+OK    aterro pela seção (valores de referência): obtido 3046.88, esperado 3046.88
+OK    aterro com acostamento de 2,5 m (B = 12 m): obtido 4921.88, esperado 4921.88
+OK    aterro médio com trechos: obtido 4200, esperado 4200
+OK    média dos fatores = 1: obtido 1, esperado 1
+OK    fator no km 1 = 9000/4200: obtido 2.14286, esperado 2.14286
+OK    fator 1 = resultado da versão 3.2: obtido 33.9533, esperado 33.9533
+OK    aterro concentrado no fim não termina antes: obtido 1, esperado 1
+OK    placas: 646,75 m/dia: obtido 646.753, esperado 646.753
+OK    metros de junta por metro de rodovia: obtido 2.4, esperado 2.4
+OK    juntas: 138,33 m/dia por equipe: obtido 138.333, esperado 138.333
+OK    5 equipes de serragem acompanham as placas: obtido 1, esperado 1
+OK    4 equipes não acompanham: obtido 1, esperado 1
+OK    folga: início da 2ª etapa sem folga: obtido 0.5, esperado 0.5
+OK    folga: início da 2ª etapa com folga de 500 m: obtido 1.5, esperado 1.5
+OK    folga: término 1 dia depois: obtido 1, esperado 1
+OK    folga no último trecho não passa do fim da rodovia: obtido 1, esperado 1
+OK    pessimista 90% = c + D/0,9: obtido 36.6147, esperado 36.6147
 
 TODOS OS TESTES PASSARAM

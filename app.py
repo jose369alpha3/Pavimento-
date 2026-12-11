@@ -18,8 +18,8 @@ import streamlit as st
 
 import metodos as mt
 import modelo as md
-from referencias import (CHUVA_DIAS_MES, DESCRICOES, DIAS_NO_MES, ETAPAS, FONTE_CHUVA, FONTE_SICRO,
-                         HORA_EXTRA_MAX_DIA, MESES, MUNICIPIOS, PREMISSAS)
+from referencias import (CHUVA_DIAS_MES, DESCRICOES, DIAS_NO_MES, ETAPAS, ETAPAS_RIGIDO, FONTE_CHUVA,
+                         FONTE_SICRO, HORA_EXTRA_MAX_DIA, MESES, MUNICIPIOS, PREMISSAS, TIPOS)
 import referencias
 
 st.set_page_config(page_title="Cronograma de Pavimentação", page_icon="🛣️", layout="centered")
@@ -78,14 +78,39 @@ def num_link(v):
     return f"{float(v):g}"
 
 
-link_prod = lista_do_link("prod", len(ETAPAS))
-link_forn = lista_do_link("forn", len(ETAPAS))
-link_espera = lista_do_link("espera", len(ETAPAS))
-link_chuvas = lista_do_link("chuvas", 12)
+def trechos_do_link():
+    """Lê do link os trechos de aterro: "0-3:5000;3-10:2000" (km inicial-km final:m³ por km)."""
+    txt = st.query_params.get("trechos_aterro")
+    out = []
+    if not txt:
+        return out
+    try:
+        for parte in txt.split(";"):
+            kms, m3 = parte.split(":")
+            a, b = kms.split("-")
+            out.append((float(a), float(b), float(m3)))
+    except ValueError:
+        return []
+    return out
+
 
 # =============================================================================
 st.title("🛣️ Cronograma de Pavimentação")
-st.write("Preencha os passos **1** e **2**. O cronograma aparece logo abaixo.")
+st.write("Escolha o tipo de pavimento e preencha os passos **1** e **2**. O cronograma aparece logo "
+         "abaixo.")
+tipo = st.segmented_control("Tipo de pavimento", TIPOS, default=TIPOS[0], required=True,
+                            key="tipo", bind="query-params")
+rigido = tipo == TIPOS[1]
+ETAPAS_ATIVAS = ETAPAS_RIGIDO if rigido else ETAPAS
+if rigido:
+    st.caption("Pavimento rígido de concreto simples, executado com fôrmas deslizantes (DNIT 049/2013-ES). "
+               "Espessura da placa, juntas e cura são valores de referência: troque pelos do projeto em "
+               "⚙️ Ajustes do engenheiro.")
+link_prod = lista_do_link("prod", len(ETAPAS_ATIVAS))
+link_forn = lista_do_link("forn", len(ETAPAS_ATIVAS))
+link_espera = lista_do_link("espera", len(ETAPAS_ATIVAS))
+link_chuvas = lista_do_link("chuvas", 12)
+link_trechos = trechos_do_link()
 
 # ------------------------------------------------------------------ PASSO 1
 st.header("1. Dados da obra")
@@ -122,20 +147,27 @@ st.header("2. Equipes de cada etapa")
 st.caption("Desmarque o que a obra não tem. Use − e + para o número de equipes: as equipes de uma "
            "etapa trabalham juntas, na mesma frente.")
 usar_et, n_eq = [], []
-for e in ETAPAS:
+for e in ETAPAS_ATIVAS:
     with st.container(horizontal=True, vertical_alignment="center", gap="small"):
         u = st.checkbox(e["nome"], value=True, key=f"usar_{e['chave']}", width="stretch",
                         bind="query-params")
         n = st.number_input(f"Equipes de {e['nome']}", min_value=1, max_value=int(e["max_frente"]),
-                            value=1, step=1, key=f"eq_{e['chave']}", label_visibility="collapsed",
+                            value=int(e.get("equipes_padrao", 1)), step=1, key=f"eq_{e['chave']}",
+                            label_visibility="collapsed",
                             disabled=not u, width=130, bind="query-params")
     usar_et.append(bool(u))
     n_eq.append(int(n))
-st.caption("O + para no máximo de equipes que cabem juntas no mesmo trecho: 2 no CBUQ, nos ligantes "
-           "e na sinalização (uma por faixa); 3 nas demais. É critério de campo do app, não norma.")
+st.caption(("O + para no máximo de equipes que cabem juntas na mesma frente: 1 vibroacabadora de "
+            "concreto, até 8 equipes de serragem, 2 na sinalização e 3 nas demais. "
+            if rigido else
+            "O + para no máximo de equipes que cabem juntas no mesmo trecho: 2 no CBUQ, nos ligantes "
+            "e na sinalização (uma por faixa); 3 nas demais. ") + "É critério de campo do app, não norma.")
 with st.expander("📋 O que cada etapa faz"):
-    for e in ETAPAS:
+    for e in ETAPAS_ATIVAS:
         faz, nao, norma = DESCRICOES[e["chave"]]
+        if rigido and e["chave"] == "subbase":
+            nao = (nao + " No rígido, o projeto pode pedir sub-base tratada com cimento ou concreto "
+                   "compactado com rolo (DNIT 056/2013-ES); aqui fica a granular, como referência.")
         st.markdown(f"**{e['nome']}** — {faz}" + (f" {nao}" if nao else "") +
                     f"  \n*Norma:* {norma}. *SICRO:* {e['codigo']}.")
 
@@ -154,13 +186,46 @@ with st.expander("⚙️ Ajustes do engenheiro (opcional)"):
     p["largura_limpeza"] = s3.number_input("Largura de limpeza (m)", 0.0, 200.0, PREMISSAS["largura_limpeza"],
                                            1.0, key="larg_limpeza", bind="query-params", help="Do projeto: plataforma mais taludes. "
                                                      "0 = igual à plataforma (pista + acostamentos).")
-    st.markdown("**Espessuras do projeto de pavimento** (vêm do MeDiNa ou de outro método)")
+    st.markdown("**Aterro** (estimado pela seção média; o certo é o volume do projeto de terraplenagem)")
+    t1, t2, t3 = st.columns(3)
+    p["altura_aterro"] = t1.number_input("Altura média (m)", 0.0, 30.0, PREMISSAS["altura_aterro"], 0.05,
+                                         key="h_aterro", bind="query-params",
+                                         help="Altura média dos aterros, do perfil longitudinal do projeto.")
+    pct = t2.number_input("Extensão em aterro (%)", 0.0, 100.0, 100 * PREMISSAS["frac_aterro"], 5.0,
+                          key="pct_aterro", bind="query-params",
+                          help="Parte da rodovia em aterro; o resto é corte ou terreno natural.")
+    p["frac_aterro"] = pct / 100
+    p["talude_aterro"] = t3.number_input("Talude (H por 1 V)", 0.5, 4.0, PREMISSAS["talude_aterro"], 0.25,
+                                         key="talude", bind="query-params",
+                                         help="1,5 = 1,5 m na horizontal para cada 1 m de altura.")
+    aterro_secao = md.aterro_por_km_secao(p)
+    st.caption(f"Volume estimado: **{br(aterro_secao, 0)} m³ por km** = 1000 × {br(100 * p['frac_aterro'], 0)}% × "
+               f"(plataforma × altura + talude × altura²). Onde for diferente, informe por trecho:")
+    trechos_df = st.data_editor(
+        pd.DataFrame({"Do km": [t[0] for t in link_trechos], "Até o km": [t[1] for t in link_trechos],
+                      "m³ por km": [t[2] for t in link_trechos]}, dtype="float64"),
+        num_rows="dynamic", hide_index=True, key="trechos_aterro",
+        column_config={"Do km": st.column_config.NumberColumn(min_value=0.0, format="%.2f"),
+                       "Até o km": st.column_config.NumberColumn(min_value=0.0, format="%.2f"),
+                       "m³ por km": st.column_config.NumberColumn(min_value=0.0, format="%.0f")})
+    trechos_aterro = [(float(r["Do km"]), float(r["Até o km"]), float(r["m³ por km"]))
+                      for _, r in trechos_df.dropna().iterrows() if r["Até o km"] > r["Do km"]]
+    st.markdown("**Espessuras do projeto de pavimento** (vêm do projeto: MeDiNa, no flexível; "
+                "Manual de Pavimentos Rígidos do DNIT, no rígido)")
     e1, e2, e3 = st.columns(3)
     p["h_subbase"] = e1.number_input("Sub-base (m)", 0.05, 1.0, PREMISSAS["h_subbase"], 0.01, key="h_sub", bind="query-params")
-    p["h_base"] = e2.number_input("Base (m)", 0.05, 1.0, PREMISSAS["h_base"], 0.01, key="h_base", bind="query-params")
-    p["h_revest"] = e3.number_input("Revestimento (m)", 0.02, 0.30, PREMISSAS["h_revest"], 0.01, key="h_rev", bind="query-params",
-                                    help="Revestimento em duas camadas: digite a espessura total. "
-                                         "A usina e a equipe são as mesmas.")
+    if rigido:
+        p["h_placa"] = e2.number_input("Placa de concreto (m)", 0.10, 0.50, PREMISSAS["h_placa"], 0.01,
+                                       key="h_placa", bind="query-params",
+                                       help="Valor de referência; a espessura vem do projeto.")
+        p["esp_junta"] = e3.number_input("Juntas transversais a cada (m)", 2.0, 10.0, PREMISSAS["esp_junta"],
+                                         0.5, key="esp_junta", bind="query-params",
+                                         help="Valor de referência; o espaçamento vem do projeto.")
+    else:
+        p["h_base"] = e2.number_input("Base (m)", 0.05, 1.0, PREMISSAS["h_base"], 0.01, key="h_base", bind="query-params")
+        p["h_revest"] = e3.number_input("Revestimento (m)", 0.02, 0.30, PREMISSAS["h_revest"], 0.01, key="h_rev", bind="query-params",
+                                        help="Revestimento em duas camadas: digite a espessura total. "
+                                             "A usina e a equipe são as mesmas.")
     st.markdown("**Operação**")
     a1, a2 = st.columns(2)
     p["horas_dia"] = a2.number_input("Horas produtivas por dia", 1.0, 24.0, PREMISSAS["horas_dia"], 0.5, key="horas", bind="query-params",
@@ -169,22 +234,24 @@ with st.expander("⚙️ Ajustes do engenheiro (opcional)"):
     p["liberacao_m"] = a1.number_input("Equipe seguinte entra após (m)", 50.0, 5000.0,
                                        PREMISSAS["liberacao_m"], 50.0, key="lib", bind="query-params",
                                        help="Distância que uma equipe libera antes da próxima começar.")
-    p["aterro_por_km"] = a2.number_input("Volume de aterro (m³ por km)", 0.0, 200000.0,
-                                         PREMISSAS["aterro_por_km"], 500.0, key="aterro", bind="query-params")
+    rendimento = a2.number_input("Cenário pessimista: rendimento (%)", 50.0, 100.0,
+                                 PREMISSAS["rendimento_pessimista"], 5.0, key="rend", bind="query-params",
+                                 help="Quanto as equipes rendem da produção do SICRO no cenário pessimista.")
     p["densidade"] = a1.number_input("Densidade do CBUQ (t/m³)", 1.5, 3.0, PREMISSAS["densidade"], 0.05, key="dens", bind="query-params")
     p["mobilizacao"] = a2.number_input("Mobilização (dias úteis)", 0.0, 120.0, PREMISSAS["mobilizacao"], 1.0, key="mob", bind="query-params")
     p["desmobilizacao"] = a1.number_input("Desmobilização (dias úteis)", 0.0, 120.0,
                                           PREMISSAS["desmobilizacao"], 1.0, key="desmob", bind="query-params")
     st.markdown("**Produção de referência (SICRO/DNIT) e espera depois de cada etapa**")
     base_ref = pd.DataFrame({
-        "Etapa": [e["nome"] for e in ETAPAS],
-        "Código SICRO": [e["codigo"] for e in ETAPAS],
-        "Produção por hora": link_prod or [e["producao_h"] for e in ETAPAS],
-        "Unidade": [e["unidade"] for e in ETAPAS],
-        "Fornecimento máx. por hora": link_forn or [np.nan] * len(ETAPAS),
-        "Espera depois (dias)": link_espera or [e["espera"] for e in ETAPAS]})
+        "Etapa": [e["nome"] for e in ETAPAS_ATIVAS],
+        "Código SICRO": [e["codigo"] for e in ETAPAS_ATIVAS],
+        "Produção por hora": link_prod or [e["producao_h"] for e in ETAPAS_ATIVAS],
+        "Unidade": [e["unidade"] for e in ETAPAS_ATIVAS],
+        "Fornecimento máx. por hora": link_forn or [np.nan] * len(ETAPAS_ATIVAS),
+        "Espera depois (dias)": link_espera or [e["espera"] for e in ETAPAS_ATIVAS]})
     tab_ref = st.data_editor(
-        base_ref, hide_index=True, key="ref", disabled=["Etapa", "Código SICRO", "Unidade"],
+        base_ref, hide_index=True, key=f"ref_{'rigido' if rigido else 'flexivel'}",
+        disabled=["Etapa", "Código SICRO", "Unidade"],
         column_config={
             "Produção por hora": st.column_config.NumberColumn(min_value=0.01, format="%.2f"),
             "Fornecimento máx. por hora": st.column_config.NumberColumn(
@@ -194,9 +261,13 @@ with st.expander("⚙️ Ajustes do engenheiro (opcional)"):
                      "Vazio = sem limite."),
             "Espera depois (dias)": st.column_config.NumberColumn(min_value=0.0, step=0.5),
         })
-    st.caption(f"Fonte: {FONTE_SICRO}. A espera de 2 dias após a imprimação é premissa "
-               "(cura do ligante); confirme no projeto. Fornecimento máximo: com 2 ou mais "
-               "equipes, a etapa não passa desse valor (as equipes dividem o material).")
+    st.caption(f"Fonte: {FONTE_SICRO}. "
+               + ("A espera de 7 dias depois das juntas é a cura antes da sinalização (premissa). "
+                  "Placas: o fornecimento é a usina de concreto, em m³/h (a norma pede pelo menos 90). "
+                  if rigido else
+                  "A espera de 2 dias após a imprimação é premissa (cura do ligante); confirme no projeto. ")
+               + "Fornecimento máximo: com 2 ou mais equipes, a etapa não passa desse valor (as equipes "
+               "dividem o material).")
     st.markdown("**Dias de chuva por mês** (dia com chuva = dia de trabalho perdido)")
     tab_chuva = st.data_editor(
         pd.DataFrame({"Mês": MESES, "Dias com chuva": link_chuvas or CHUVA_DIAS_MES}).set_index("Mês").T,
@@ -206,8 +277,19 @@ with st.expander("⚙️ Ajustes do engenheiro (opcional)"):
     st.caption(f"Fonte: {FONTE_CHUVA}. Troque pelos dados do local da obra, se tiver.")
 
 # ------------------------------------------------------------------ CÁLCULO
+# volume de aterro: estimado pela seção, corrigido nos trechos informados
+fator_aterro, p["aterro_por_km"] = md.fatores_por_trecho(extensao, p["liberacao_m"], trechos_aterro,
+                                                         aterro_secao)
+if p["aterro_por_km"] <= 0:          # sem aterro na obra: a etapa deve ser desmarcada
+    p["aterro_por_km"] = aterro_secao if aterro_secao > 0 else 1.0
+    fator_aterro = None
+    if any(u and e["chave"] == "aterro" for u, e in zip(usar_et, ETAPAS_ATIVAS)):
+        st.warning("O volume de aterro deu zero. Se a obra não tem aterro, desmarque a etapa **Aterro** "
+                   "no passo 2.")
+elif not trechos_aterro:
+    fator_aterro = None
 etapas = []
-for i, e in enumerate(ETAPAS):
+for i, e in enumerate(ETAPAS_ATIVAS):
     if not usar_et[i]:
         continue
     prod = tab_ref.loc[i, "Produção por hora"]
@@ -223,7 +305,12 @@ for i, e in enumerate(ETAPAS):
                    "ritmo": md.ritmo_m_dia(e2, p),
                    "equipes": min(max(1, n_eq[i]), int(e["max_frente"])),
                    "espera": 0.0 if pd.isna(tab_ref.loc[i, "Espera depois (dias)"]) else float(tab_ref.loc[i, "Espera depois (dias)"]),
+                   "fator": fator_aterro if e["chave"] == "aterro" else None,
+                   "folga_dia": bool(e.get("folga_dia")),
                    "cor": CORES[i % len(CORES)]})
+for e in etapas:            # placas: 1 dia de sub-base pronta à frente (alimentação contínua)
+    if e["folga_dia"]:
+        e["folga_m"] = md.capacidade(e)
 if not etapas:
     st.warning("Marque pelo menos uma etapa no passo 2.")
     st.stop()
@@ -261,6 +348,15 @@ if perda is not None:
     if a_mais > 0:
         st.caption(f"🌧️ Já inclui a chuva média de cada mês: sem chuva, terminaria em {dmy(fim_seco)} "
                    f"({du(a_mais)} a menos).")
+pess = [dict(e, ritmo=e["ritmo"] * rendimento / 100) for e in etapas]
+T_pess = md.calcular(pess, extensao, lib, mob, desmob)["T"]
+fim_pess = cal.data(T_pess)
+if rendimento < 100:
+    a_mais_pess = cal.dias_uteis(fim_pess) - du_total
+    st.caption(f"📉 Se as equipes renderem {br(rendimento, 0)}% da produção do SICRO: termina em "
+               f"{dmy(fim_pess)} ({du(a_mais_pess)} a mais)." if a_mais_pess > 0 else
+               f"📉 Se as equipes renderem {br(rendimento, 0)}% da produção do SICRO, o término não muda: "
+               "quem limita a obra é o fornecimento, não as equipes.")
 if md.limitada(eg):
     txt_g = (f"Ela já está no **limite de fornecimento** ({br(eg['limite'], 0)} m por dia): mais "
              "equipes nela não adiantam. Para acelerar, aumente o fornecimento (usina, caminhões, jazida).")
@@ -276,10 +372,32 @@ else:
              "Mais 1 equipe nela não muda a data de término: a etapa seguinte passa a segurar a obra.")
 st.info(f"**Etapa que segura a obra: {eg['nome']}** — a mais lenta, com "
         f"{br(md.capacidade(eg), 0)} m por dia. " + txt_g)
+if rigido:
+    ep = next((e for e in etapas if e["chave"] == "placas"), None)
+    ej = next((e for e in etapas if e["chave"] == "juntas"), None)
+    if ep and ej and md.capacidade(ej) < md.capacidade(ep) - 1e-9:
+        precisa = math.ceil(md.capacidade(ep) / md.ritmo_equipe(dict(ej, equipes=1)) - 1e-9)
+        st.error(f"⚠️ **Juntas atrasadas:** a serragem faz {br(md.capacidade(ej), 0)} m por dia e as placas "
+                 f"{br(md.capacidade(ep), 0)}. O corte transversal tem de ser feito com o concreto entre 6 e "
+                 "12 horas de idade (DNIT 049/2013-ES), senão a placa trinca. Use pelo menos "
+                 f"**{precisa} equipes de serragem**, em turno defasado.")
+    if ep:
+        if ep["fornecimento_h"] is not None and ep["fornecimento_h"] < 90:
+            st.warning(f"Usina de concreto com {br(ep['fornecimento_h'], 0)} m³/h: a DNIT 049/2013-ES pede "
+                       "pelo menos 90 m³/h efetivos para as fôrmas deslizantes.")
+        if md.capacidade(ep) / p["horas_dia"] < 0.7 * 60:
+            st.warning(f"As placas andam {br(md.capacidade(ep) / p['horas_dia'] / 60, 2)} m por minuto, abaixo "
+                       "do mínimo de 0,7 m/min da DNIT 049/2013-ES: a vibroacabadora não consegue andar sem "
+                       "parar. Aumente o fornecimento de concreto.")
+        st.caption(f"As placas só começam com {br(ep['folga_m'], 0)} m de sub-base pronta à frente (1 dia "
+                   "de concretagem), para a vibroacabadora não parar.")
 plataforma = p["largura"] + 2 * p["acostamento"]
 st.caption(f"Calculado com: pista de {br(p['largura'], 1)} m e plataforma de {br(plataforma, 1)} m; "
-           f"sub-base {br(100 * p['h_subbase'], 0)} cm, base {br(100 * p['h_base'], 0)} cm e "
-           f"revestimento {br(100 * p['h_revest'], 0)} cm; "
+           f"aterro médio de {br(p['aterro_por_km'], 0)} m³ por km; "
+           + (f"sub-base {br(100 * p['h_subbase'], 0)} cm, placa {br(100 * p['h_placa'], 0)} cm e juntas a "
+              f"cada {br(p['esp_junta'], 1)} m; " if rigido else
+              f"sub-base {br(100 * p['h_subbase'], 0)} cm, base {br(100 * p['h_base'], 0)} cm e "
+              f"revestimento {br(100 * p['h_revest'], 0)} cm; ")
            + (("feriados nacionais" if municipio == MUNICIPIOS[-1] else f"feriados nacionais e de {municipio}")
               + (", com Carnaval" if parar_carnaval else "") if usar_feriados else "sem feriados")
            + ". Mude em ⚙️ Ajustes do engenheiro.")
@@ -296,11 +414,15 @@ if prazo is not None:
                         f"{dmy(cal.data(sug['T']))}. Cada equipe nova precisa de equipamento, "
                         "material e transporte próprios.")
         elif sug["limitada_por"] and sug["motivo"] == "frente":
-            st.markdown(f"**Opção 1 — mais equipes:** não resolve. {sug['limitada_por']} já tem o "
+            antes = (" Mesmo com " + ", ".join(f"+{n} em {k}" for k, n in sug["extras"].items()) + ","
+                     if sug["extras"] else "")
+            st.markdown(f"**Opção 1 — mais equipes:** não resolve.{antes} {sug['limitada_por']} já tem o "
                         "máximo de equipes que cabem na mesma frente: seria preciso abrir outra frente "
                         "de obra (outro trecho, com todas as etapas).")
         elif sug["limitada_por"]:
-            st.markdown(f"**Opção 1 — mais equipes:** não resolve. {sug['limitada_por']} "
+            antes = (" Mesmo com " + ", ".join(f"+{n} em {k}" for k, n in sug["extras"].items()) + ","
+                     if sug["extras"] else "")
+            st.markdown(f"**Opção 1 — mais equipes:** não resolve.{antes} {sug['limitada_por']} "
                         "está no limite de fornecimento: é preciso aumentar o fornecimento dessa etapa.")
         else:
             st.markdown("**Opção 1 — mais equipes:** só acrescentar equipes não resolve.")
@@ -403,7 +525,7 @@ if st.checkbox("Informar um levantamento de campo"):
     st.caption("A tabela vem preenchida com o planejado para esse dia. Troque pelo que foi medido.")
     lev = st.data_editor(
         pd.DataFrame({"Etapa": plan_lev["Etapa"], "km feitos": plan_lev["km feitos"].round(2)}),
-        hide_index=True, disabled=["Etapa"], key=f"lev_{dia_lev}",
+        hide_index=True, disabled=["Etapa"], key=f"lev_{tipo}_{dia_lev}",
         column_config={"km feitos": st.column_config.NumberColumn(
             "km feitos (campo)", min_value=0.0, max_value=float(extensao), step=0.05, format="%.2f")})
     feitos = [0.0 if pd.isna(v) else min(float(v), extensao) for v in lev["km feitos"]]
@@ -492,15 +614,20 @@ if st.checkbox("Informar um levantamento de campo"):
 # ------------------------------------------------------------------ EXCEL
 st.header("8. Baixar e salvar")
 resumo_obra = pd.DataFrame({
-    "Item": ["Obra", "Extensão (km)", "Início", "Término previsto", "Duração (dias úteis)",
+    "Item": ["Obra", "Tipo de pavimento", "Extensão (km)", "Início", "Término previsto",
+             "Duração (dias úteis)", f"Término com rendimento de {br(rendimento, 0)}%",
              "Dias de trabalho", "Etapa que segura a obra", "Equipe seguinte entra após (m)",
              "Horas produtivas por dia", "Pista (m)", "Acostamento de cada lado (m)",
-             "Largura de limpeza (m)", "Espessuras sub-base / base / revestimento (m)",
+             "Largura de limpeza (m)", "Aterro médio (m³ por km)",
+             ("Espessuras sub-base / placa (m); juntas a cada (m)" if rigido
+              else "Espessuras sub-base / base / revestimento (m)"),
              "Desconto de chuva", "Feriados", "Fonte das produções", "Fonte da chuva"],
-    "Valor": [nome_obra, extensao, dmy(inicio), dmy(fim), du_total, dias_txt, eg["nome"], lib,
-              p["horas_dia"], p["largura"], p["acostamento"],
+    "Valor": [nome_obra, tipo, extensao, dmy(inicio), dmy(fim), du_total, dmy(fim_pess), dias_txt,
+              eg["nome"], lib, p["horas_dia"], p["largura"], p["acostamento"],
               p["largura_limpeza"] if p["largura_limpeza"] > 0 else plataforma,
-              f"{p['h_subbase']} / {p['h_base']} / {p['h_revest']}",
+              round(p["aterro_por_km"], 0),
+              (f"{p['h_subbase']} / {p['h_placa']}; {p['esp_junta']}" if rigido
+               else f"{p['h_subbase']} / {p['h_base']} / {p['h_revest']}"),
               "sim" if usar_chuva else "não",
               (municipio + (" + Carnaval" if parar_carnaval else "")) if usar_feriados else "não",
               FONTE_SICRO, FONTE_CHUVA if usar_chuva else "-"]})
@@ -640,6 +767,7 @@ def no_link(chave, valor, padrao):
             num_link(valor) if isinstance(valor, (int, float)) else str(valor))
 
 
+no_link("tipo", tipo, TIPOS[0])
 no_link("obra", nome_obra, "Rodovia exemplo")
 no_link("km", extensao, 10.0)
 no_link("dias", dias_txt, "Segunda a sexta")
@@ -651,22 +779,29 @@ if usar_feriados:
 no_link("tem_prazo", tem_prazo, False)
 if tem_prazo:
     link["prazo"] = prazo.isoformat()
-for i, e in enumerate(ETAPAS):
+for i, e in enumerate(ETAPAS_ATIVAS):
     no_link(f"usar_{e['chave']}", usar_et[i], True)
-    no_link(f"eq_{e['chave']}", n_eq[i], 1)
-for chave, campo in [("pista", "largura"), ("acost", "acostamento"), ("larg_limpeza", "largura_limpeza"),
-                     ("h_sub", "h_subbase"), ("h_base", "h_base"), ("h_rev", "h_revest"),
-                     ("horas", "horas_dia"), ("lib", "liberacao_m"), ("aterro", "aterro_por_km"),
-                     ("dens", "densidade"), ("mob", "mobilizacao"), ("desmob", "desmobilizacao")]:
+    no_link(f"eq_{e['chave']}", n_eq[i], int(e.get("equipes_padrao", 1)))
+campos_link = [("pista", "largura"), ("acost", "acostamento"), ("larg_limpeza", "largura_limpeza"),
+               ("h_aterro", "altura_aterro"), ("talude", "talude_aterro"), ("h_sub", "h_subbase"),
+               ("horas", "horas_dia"), ("lib", "liberacao_m"), ("dens", "densidade"),
+               ("mob", "mobilizacao"), ("desmob", "desmobilizacao")]
+campos_link += ([("h_placa", "h_placa"), ("esp_junta", "esp_junta")] if rigido else
+                [("h_base", "h_base"), ("h_rev", "h_revest")])
+for chave, campo in campos_link:
     no_link(chave, float(p[campo]), float(PREMISSAS[campo]))
+no_link("pct_aterro", float(pct), 100 * PREMISSAS["frac_aterro"])
+no_link("rend", float(rendimento), PREMISSAS["rendimento_pessimista"])
+if trechos_aterro:
+    link["trechos_aterro"] = ";".join(f"{num_link(a)}-{num_link(b)}:{num_link(m)}" for a, b, m in trechos_aterro)
 prod_atual = [float(x) for x in tab_ref["Produção por hora"]]
-if any(abs(a - e["producao_h"]) > 1e-9 for a, e in zip(prod_atual, ETAPAS)):
+if any(abs(a - e["producao_h"]) > 1e-9 for a, e in zip(prod_atual, ETAPAS_ATIVAS)):
     link["prod"] = ",".join(num_link(x) for x in prod_atual)
 forn_atual = list(tab_ref["Fornecimento máx. por hora"])
 if any(not pd.isna(x) and x > 0 for x in forn_atual):
     link["forn"] = ",".join("" if pd.isna(x) or x <= 0 else num_link(x) for x in forn_atual)
 esp_atual = [float(x) for x in tab_ref["Espera depois (dias)"]]
-if any(abs(a - float(e["espera"] or 0)) > 1e-9 for a, e in zip(esp_atual, ETAPAS)):
+if any(abs(a - float(e["espera"] or 0)) > 1e-9 for a, e in zip(esp_atual, ETAPAS_ATIVAS)):
     link["espera"] = ",".join(num_link(x) for x in esp_atual)
 chuva_atual = [float(tab_chuva.iloc[0][m]) for m in MESES]
 if any(abs(a - b) > 1e-9 for a, b in zip(chuva_atual, CHUVA_DIAS_MES)):
@@ -705,8 +840,17 @@ with st.expander("📄 Premissas e fontes"):
         "Corpus Christi e 8/12; Várzea Grande: 15/5). Carnaval é opcional.\n"
         "- **Hora extra:** rende como hora normal, até 2 h por dia (CLT, art. 59), e custa no mínimo "
         "50% a mais.\n"
-        "- **Terraplenagem:** representada pela compactação do aterro (volume do projeto); escavação "
-        "e transporte entram pelo fornecimento.\n"
+        "- **Terraplenagem:** representada pela compactação do aterro; escavação e transporte entram "
+        "pelo fornecimento. Volume estimado pela seção média (altura, talude e % da extensão em aterro) "
+        "e corrigido nos trechos informados; o certo é o volume do projeto de terraplenagem.\n"
+        + ("- **Pavimento rígido:** concreto simples com fôrmas deslizantes (DNIT 049/2013-ES). Placa, "
+           "juntas e cura são valores de referência. As placas só começam com 1 dia de sub-base pronta "
+           "à frente (alimentação contínua); a serragem precisa render pelo menos o mesmo que as placas "
+           "(corte entre 6 e 12 h); a colocação das barras de transferência acompanha a vibroacabadora e "
+           "não é contada à parte (não estão na composição SICRO das placas); sub-base "
+           "granular como referência.\n" if rigido else "")
+        + f"- **Cenário pessimista:** as equipes rendem {br(rendimento, 0)}% da produção do SICRO; o "
+        "fornecimento continua o mesmo.\n"
         "- **Ritmo constante** ao longo da obra. O cronograma é o planejado; o executado entra pelo "
         "levantamento de campo (passo 7).")
     st.caption(f"Fontes: {FONTE_SICRO}; {FONTE_CHUVA}. Modelo matemático completo e testes: "

@@ -253,4 +253,68 @@ plano_m = md.calcular(et_m, 10, LIB, MOB, DES)
 confere("levantamento na mobilização = planejado",
         md.reprogramar(et_m, 10, LIB, 2.0, [0.0] * len(et_m), DES, None, MOB)["T"], plano_m["T"], 1e-9)
 
+# ============================ versão 3.3 ============================
+from referencias import ETAPAS_RIGIDO
+
+# 35. Aterro estimado pela seção: V = 1000 × f × (B·h + n·h²)
+#     B = 7 m, h = 0,75 m, n = 1,5, f = 50% -> 1000 × 0,5 × (5,25 + 0,84375) = 3046,875 m³/km
+confere("aterro pela seção (valores de referência)", md.aterro_por_km_secao(PREMISSAS), 3046.875, 1e-9)
+confere("aterro com acostamento de 2,5 m (B = 12 m)",
+        md.aterro_por_km_secao(dict(PREMISSAS, acostamento=2.5)), 1000 * 0.5 * (12 * 0.75 + 1.5 * 0.5625), 1e-9)
+
+# 36. Aterro por trecho: 10 km, trechos de 250 m; km 0-3 com 9000 e km 3-5 com 0, resto 3000
+#     média = (3×9000 + 2×0 + 5×3000)/10 = 4200 m³/km; a média dos fatores (pesada) é 1
+fat, med = md.fatores_por_trecho(10, 250, [(0, 3, 9000), (3, 5, 0)], 3000)
+confere("aterro médio com trechos", med, 4200.0, 1e-9)
+confere("média dos fatores = 1", float(np.mean(fat)), 1.0, 1e-12)
+confere("fator no km 1 = 9000/4200", float(fat[4]), 9000 / 4200, 1e-12)
+
+# 37. Fator 1 em todos os trechos dá o mesmo resultado de antes (nada muda sem trechos)
+et_f = [dict(e) for e in et0]
+et_f[1] = dict(et_f[1], fator=np.ones(40))
+confere("fator 1 = resultado da versão 3.2", md.calcular(et_f, 10, LIB, MOB, DES)["T"],
+        md.calcular(et0, 10, LIB, MOB, DES)["T"], 1e-9)
+
+# 38. Aterro concentrado no fim demora mais que espalhado: o mesmo volume total, mas as
+#     etapas seguintes ficam esperando no fim (o fator muda a ordem em que o volume aparece)
+fim_pesado = md.fatores_por_trecho(10, 250, [(5, 10, 6000), (0, 5, 0)], 3000)[0]
+et_fp = [dict(e) for e in et0]
+et_fp[1] = dict(et_fp[1], fator=fim_pesado)
+confere("aterro concentrado no fim não termina antes", float(
+    md.calcular(et_fp, 10, LIB, MOB, DES)["T"] >= md.calcular(et0, 10, LIB, MOB, DES)["T"] - 1e-9), 1.0)
+
+# 39. Pavimento rígido: ritmos de referência (SICRO 4011533 e 4011537, pista de 7 m, placa de 22 cm,
+#     juntas a cada 5 m): placas 124,50 × 8 / (7 × 0,22) = 646,75 m/dia; metros de junta por metro de
+#     rodovia = 7/5 + (2 − 1) = 2,4; juntas 41,50 × 8 / 2,4 = 138,33 m/dia por equipe
+pr = dict(PREMISSAS)
+placas = next(e for e in ETAPAS_RIGIDO if e["chave"] == "placas")
+juntas = next(e for e in ETAPAS_RIGIDO if e["chave"] == "juntas")
+confere("placas: 646,75 m/dia", md.ritmo_m_dia(placas, pr), 124.50 * 8 / (7 * 0.22), 1e-9)
+confere("metros de junta por metro de rodovia", md.metros_de_junta_por_m(pr), 2.4, 1e-12)
+confere("juntas: 138,33 m/dia por equipe", md.ritmo_m_dia(juntas, pr), 41.50 * 8 / 2.4, 1e-9)
+confere("5 equipes de serragem acompanham as placas",
+        float(5 * md.ritmo_m_dia(juntas, pr) >= md.ritmo_m_dia(placas, pr)), 1.0)
+confere("4 equipes não acompanham", float(4 * md.ritmo_m_dia(juntas, pr) < md.ritmo_m_dia(placas, pr)), 1.0)
+
+# 40. Folga mínima (placas só começam com 1 dia de sub-base pronta à frente):
+#     2 etapas, ritmo 500 m/dia cada, 10 km, trechos de 250 m, folga 500 m = 2 trechos.
+#     Sem folga, a 2ª começa quando a 1ª termina o trecho 1 (0,5 dia);
+#     com folga, quando termina o trecho 3 (1,5 dia). O término sobe 1 dia.
+a2 = [etapa("A", 500), etapa("B", 500)]
+b2 = [etapa("A", 500), dict(etapa("B", 500), folga_m=500.0)]
+r_a, r_b = md.calcular(a2, 10, 250, 0, 0), md.calcular(b2, 10, 250, 0, 0)
+confere("folga: início da 2ª etapa sem folga", float(r_a["S"][1, 0]), 0.5, 1e-9)
+confere("folga: início da 2ª etapa com folga de 500 m", float(r_b["S"][1, 0]), 1.5, 1e-9)
+confere("folga: término 1 dia depois", r_b["T"] - r_a["T"], 1.0, 1e-9)
+confere("folga no último trecho não passa do fim da rodovia",
+        float(r_b["S"][1, -1] >= r_b["F"][0, -1] - 1e-9), 1.0)
+
+# 41. Cenário pessimista (90% do SICRO): sem limite de fornecimento, a parte das etapas cresce
+#     como 1/0,9 (forma fechada T(α) = c + D/α, MODELAGEM.md); conferido contra o cálculo completo
+#     c e D saem de duas avaliações: T(1) = c + D e T(0,5) = c + 2D
+T1, Tm = md.calcular(et0, 10, LIB, MOB, DES)["T"], md.calcular(et0, 10, LIB, MOB, DES, alfa=0.5)["T"]
+D_f, c_f = Tm - T1, 2 * T1 - Tm
+pess = [dict(e, ritmo=e["ritmo"] * 0.9) for e in et0]
+confere("pessimista 90% = c + D/0,9", md.calcular(pess, 10, LIB, MOB, DES)["T"], c_f + D_f / 0.9, 1e-9)
+
 print("\nTODOS OS TESTES PASSARAM" if falhas == 0 else f"\n{falhas} TESTE(S) FALHARAM")

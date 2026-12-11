@@ -1,3 +1,18 @@
+# Mudanças da versão 3.3
+
+| O que mudou | Onde | Por quê |
+|---|---|---|
+| **Pavimento rígido:** seletor Flexível × Rígido. No rígido, as etapas são limpeza, aterro, regularização, sub-base, placas de concreto (SICRO 4011533), juntas com serragem e selagem (SICRO 4011537) e sinalização | `referencias.py: ETAPAS_RIGIDO, TIPOS`, `app.py` | Pedido do Júnior. Placa de 22 cm, juntas a cada 5 m e 7 dias de cura são **valores de referência**, editáveis; os do projeto entram em ⚙️ Ajustes |
+| Avisos da DNIT 049/2013-ES: serragem que não acompanha as placas (corte entre 6 e 12 h), usina abaixo de 90 m³/h, vibroacabadora abaixo de 0,7 m/min | `app.py` | São as regras da norma que mexem com tempo. Com a referência, 1 vibroacabadora faz 647 m/dia e cada equipe de serragem 138 m/dia: o padrão já vem com 5 equipes de serragem |
+| Placas só começam com 1 dia de sub-base pronta à frente | `modelo.py: folga_em_trechos` | Alimentação contínua da vibroacabadora (DNIT 049/2013-ES) |
+| **Aterro estimado pela seção:** altura média, % da extensão em aterro e talude, no lugar do volume fixo de 3.000 m³/km | `modelo.py: aterro_por_km_secao`, `app.py` | O volume fixo não dizia de onde vinha. O padrão (0,75 m; 50%; 1,5:1; pista de 7 m) dá 3.047 m³/km |
+| **Aterro por trecho:** tabela opcional (do km, até o km, m³ por km) | `modelo.py: fatores_por_trecho`, `app.py` | O aterro varia ao longo da rodovia; onde for diferente, o trecho corrige. Vai no link da obra |
+| **Cenário pessimista:** término com as equipes rendendo 90% do SICRO (editável) | `app.py`, planilha (aba Resumo) | Dá uma faixa de prazo em vez de uma data só. O fornecimento não muda no cenário |
+| Material da camada (BGS, solo-brita, etc.) **ficou fora** | — | Mudaria o app de cronograma para dimensionamento. A produção e a espera de cada etapa já são editáveis na tabela do SICRO |
+
+**Números padrão mudam pouco:** o aterro passou de 3.000 para 3.047 m³/km, o que soma 0,35 dia de
+trabalho na obra de exemplo (33,95 → 34,30). Testes 35 a 41 cobrem a versão 3.3 (78 conferências).
+
 # Mudanças da versão 3.2
 
 | O que mudou | Onde | Por quê |

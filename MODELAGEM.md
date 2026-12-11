@@ -40,8 +40,8 @@ pavimentação"). Queremos, de forma automática:
 
 $$r_j = \frac{P_j \, H}{q_j}$$
 
-com q_j = B_j (área), B_j·h (volume), B_j·h·ρ (massa), V_aterro/1000 (aterro) ou a área de pintura
-por metro (sinalização). h = espessura do projeto de pavimento (do MeDiNa ou de outro método: o app
+com q_j = B_j (área), B_j·h (volume), B_j·h·ρ (massa), V_aterro/1000 (aterro), a área de pintura
+por metro (sinalização) ou os metros de junta por metro de rodovia (juntas do rígido). h = espessura do projeto de pavimento (do MeDiNa ou de outro método: o app
 não dimensiona), ρ = densidade e B_j = largura em que a etapa trabalha (versão 3):
 
 | Etapa | Largura B_j |
@@ -58,6 +58,26 @@ Com acostamento de 2,5 m de cada lado (classe II, relevo plano, DNER 1999), a re
 
 Exemplo: CBUQ com P = 99,60 t/h, H = 8 h, B = 7 m, h = 0,05 m e ρ = 2,4 t/m³ dá
 r = 99,6 × 8 / (7 × 0,05 × 2,4) ≈ 949 m/dia.
+
+**Volume de aterro pela seção** (versão 3.3, `modelo.py: aterro_por_km_secao`). Sem o projeto de
+terraplenagem, o volume por km é estimado por uma seção trapezoidal média:
+
+$$V = 1000\, f \left(B\, h + n\, h^2\right) \quad [\mathrm{m^3/km}]$$
+
+com B = plataforma, h = altura média do aterro, n = talude (H:V) e f = fração da extensão em
+aterro. Padrão: B = 7 m, h = 0,75 m, n = 1,5 e f = 50% → 3.046,875 m³/km (era 3.000 fixo). O
+resultado é volume geométrico compactado; empolamento e perdas não entram (o certo é o volume do
+projeto).
+
+**Aterro por trecho** (`modelo.py: fatores_por_trecho`). O usuário informa trechos (km inicial,
+km final, m³/km); onde não houver, vale V. Cada trecho de cálculo s recebe q_s (pelo ponto médio)
+e o volume médio é q̄ = Σ q_s ℓ_s / Σ ℓ_s. O ritmo usa q̄ e a duração de cada trecho é multiplicada
+por φ_s = q_s / q̄, de modo que Σ φ_s ℓ_s = Σ ℓ_s (o volume total é preservado). Exemplo (teste
+36): 10 km, km 0–3 com 9.000, km 3–5 com 0 e o resto com 3.000 → q̄ = 4.200 m³/km.
+
+**Juntas do pavimento rígido** (`modelo.py: metros_de_junta_por_m`). Metros de corte por metro
+de rodovia = pista/espaçamento (transversais) + (faixas − 1) (longitudinais), com faixas =
+pista/3,5 arredondado. Pista de 7 m e juntas a cada 5 m: 1,4 + 1 = 2,4 m/m.
 
 **Limite de fornecimento** (`modelo.py: ritmo_equipe, capacidade`). Mais equipes só aumentam o
 ritmo se houver material e transporte. Com fornecimento máximo C_j por hora (ex.: CBUQ: capacidade
@@ -96,6 +116,16 @@ para e indica abrir outra frente de obra, hora extra ou sábados.
 
 $$T(\alpha) = \max_{j,s} F_{j,s} + T_{desmob}$$
 
+**Versão 3.3: fator e folga.** Com aterro por trecho, a duração vira ℓ_s φ_s /(α min(n r, R)).
+Com folga mínima G_j (placas do rígido: 1 dia de produção de sub-base pronta à frente, para a
+vibroacabadora não parar), a etapa j só começa o trecho s quando a anterior terminou o trecho
+s + k, com k = ⌈G_j/ℓ⌉ (limitado ao último trecho):
+
+$$S_{j,s} = \max\left(F_{j-1,\,\min(s+k,\,N-1)} + e_{j-1},\; F_{j,\,s-1}\right)$$
+
+Teste 40: duas etapas de 500 m/dia, trechos de 250 m e folga de 500 m (k = 2): a segunda começa
+em 1,5 dia em vez de 0,5 e o término sobe 1 dia.
+
 Essa recorrência é a passagem de ida do método do caminho crítico (CPM) aplicada à rede
 "etapa × trecho": cada tarefa começa quando todas as suas predecessoras terminam.
 
@@ -123,6 +153,10 @@ trabalho; começando em 07/12/2026 termina em 11/03/2027 (69 dias úteis); come�
 em 38 dias úteis. Com os feriados de Cuiabá e o Carnaval, o início em 07/12/2026 termina em
 18/03/2027: cinco feriados caem em dia de semana no período (8/12, 25/12, 1/1 e os dois dias de
 Carnaval).
+
+**Cenário pessimista** (versão 3.3). O mesmo cálculo com r_j × ρ (padrão ρ = 90%), sem mudar o
+fornecimento R_j. Sem limite de fornecimento vale a forma fechada T(ρ) = c + D/ρ, a mesma da
+hora extra (teste 41). Quando a etapa gargalo está no limite de fornecimento, o término não muda.
 
 **Sábados** (opção 3): o mesmo T é convertido num calendário de 6 dias por semana. Com jornada de
 8 h, a semana passa a 48 h, 4 h acima das 44 h (Constituição, art. 7º, XIII), pagas como extra.
@@ -247,6 +281,12 @@ Dⱼ = extensão/(ritmo da etapa) = dias de trabalho que a etapa leva para fazer
 | 34 dias de trabalho a partir de 07/12/2026, sem chuva | 21/01/2027 sem feriados; 25/01/2027 com Natal e Ano-Novo (conferido à mão) |
 | Feriado num sábado (15/05/2027, Várzea Grande) | não muda a data |
 | **Versão 3.1:** levantamento feito durante a mobilização, nada executado | mesma previsão do planejado |
+| **Versão 3.3:** aterro pela seção (B = 7 m, h = 0,75 m, n = 1,5, f = 50%) | 3.046,875 m³/km |
+| Aterro por trecho (km 0–3: 9.000; km 3–5: 0; resto 3.000) | média 4.200 m³/km; média dos fatores = 1 |
+| Fator 1 em todos os trechos | mesmo prazo da versão 3.2 (33,953 dias) |
+| Rígido: placas e juntas (1 equipe) | 646,75 e 138,33 m/dia; 2,4 m de junta por metro; 5 equipes acompanham as placas, 4 não |
+| Folga de 500 m com trechos de 250 m | 2ª etapa começa em 1,5 dia (sem folga, 0,5); término +1 dia |
+| Cenário pessimista 90%, sem limite de fornecimento | T = c + D/0,9 |
 
 ## 8. Hipóteses e limitações
 
@@ -265,6 +305,14 @@ Dⱼ = extensão/(ritmo da etapa) = dias de trabalho que a etapa leva para fazer
   (art. 59, § 1º).
 - Ritmo constante ao longo da obra; a terraplenagem é representada pela compactação do aterro
   (escavação e transporte entram pelo limite de fornecimento).
+- Aterro estimado por seção trapezoidal média, sem empolamento; o volume do projeto de
+  terraplenagem deve substituir a estimativa (tabela por trecho).
+- Pavimento rígido: concreto simples com fôrmas deslizantes; placa, juntas e cura são valores de
+  referência. A colocação das barras de transferência e de ligação (cestos à frente ou inseridor
+  automático) acompanha a vibroacabadora e não é contada à parte; elas não estão na composição
+  SICRO 4011533, então o tempo delas é premissa, não produção de referência. A
+  sub-base fica granular (DNIT 139/2010); sub-base de concreto rolado (DNIT 056/2013-ES) teria outra
+  produção e outra cura. Sinalização só depois da cura (sem tráfego na cura, DNIT 049/2013-ES).
 - O cronograma é o **planejado**. O executado entra pelo levantamento de campo (seção 6), que
   refaz a previsão; o app não recebe dados automaticamente da obra.
 
@@ -280,6 +328,10 @@ Dⱼ = extensão/(ritmo da etapa) = dias de trabalho que a etapa leva para fazer
   (regularização do subleito), 139/2010 (sub-base estabilizada granulometricamente), 141/2022 (base
   estabilizada granulometricamente), 144/2014 (imprimação), 145/2012 (pintura de ligação), 031/2024
   (concreto asfáltico), 100/2018 (sinalização horizontal) e 151/2010 (acostamentos).
+- DNIT 049/2013-ES (pavimento rígido com fôrmas deslizantes): corte das juntas transversais com o
+  concreto entre 6 e 12 h de idade, vibroacabadora a pelo menos 0,7 m/min, usina de pelo menos
+  90 m³/h, sem tráfego durante a cura. DNIT 056/2013-ES (sub-base de concreto compactado com rolo).
+  SICRO 4011533 (placas, 124,50 m³/h) e 4011537 (juntas, 41,50 m/h), base SP 2026.
 - DNER. Manual de Projeto Geométrico de Rodovias Rurais. Rio de Janeiro, 1999 (largura de
   acostamento por classe).
 - BRASIL. Lei 662/1949, Lei 6.802/1980, Lei 9.093/1995 e Lei 14.759/2023 (feriados). Decreto
@@ -295,7 +347,7 @@ Dⱼ = extensão/(ritmo da etapa) = dias de trabalho que a etapa leva para fazer
 | Etapa | Código SICRO | Ritmo (m/dia) |
 |---|---|---|
 | Limpeza | 5501700 | 1.752 |
-| Aterro (3.000 m³/km) | 5502978 | 449 |
+| Aterro (3.047 m³/km, pela seção) | 5502978 | 442 |
 | Regularização | 4011209 | 769 |
 | Sub-base (0,15 m) | 4011227 | 1.025 |
 | Base (0,15 m) | 4011276 | 862 |
@@ -303,3 +355,10 @@ Dⱼ = extensão/(ritmo da etapa) = dias de trabalho que a etapa leva para fazer
 | Pintura de ligação | 4011353 | 1.714 |
 | Revestimento CBUQ (0,05 m) | 4011463 | 949 |
 | Sinalização (3 linhas de 0,10 m) | 5213400 | 4.722 |
+
+**Pavimento rígido** (placa de 22 cm, juntas a cada 5 m, pista de 7 m):
+
+| Etapa | Código SICRO | Ritmo (m/dia) |
+|---|---|---|
+| Placas de concreto | 4011533 | 647 |
+| Juntas (serragem e selagem), 1 equipe | 4011537 | 138 (padrão: 5 equipes = 692) |

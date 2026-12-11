@@ -12,6 +12,7 @@ medida -> como a produção vira metros de rodovia:
     "volume" : m³ / (largura x espessura)
     "massa"  : t  / (largura x espessura x densidade)
     "aterro" : m³ / (volume de aterro por metro de rodovia)
+    "junta"  : m de junta / (metros de junta por metro de rodovia) - pavimento rígido
     "faixa"  : m² / (área de pintura por metro de rodovia)
 
 largura -> em que largura a etapa trabalha (versão 3):
@@ -82,7 +83,14 @@ PREMISSAS = {
     "h_base": 0.15,            # m
     "h_revest": 0.05,          # m
     "densidade": 2.4,          # t/m³ - massa específica da mistura compactada (do projeto)
-    "aterro_por_km": 3000.0,   # m³/km - volume de aterro (do projeto de terraplenagem)
+    "aterro_por_km": 3000.0,   # m³/km - volume de aterro usado pelos testes e pelo modelo.
+                               #   No app (versão 3.3) ele é estimado pela seção abaixo.
+    "altura_aterro": 0.75,     # m - altura média do aterro (do perfil do projeto)
+    "frac_aterro": 0.50,       # fração da extensão em aterro (o resto é corte ou terreno natural)
+    "talude_aterro": 1.5,      # talude do aterro: 1,5 m na horizontal por 1 m na vertical
+    "h_placa": 0.22,           # m - espessura da placa de concreto (valor de referência; vem do projeto)
+    "esp_junta": 5.0,          # m - espaçamento das juntas transversais (referência; vem do projeto)
+    "rendimento_pessimista": 90.0,  # % da produção do SICRO no cenário pessimista
     "faixa_m2_por_m": 0.30,    # m²/m - 3 linhas de 0,10 m (bordos e eixo)
     "horas_dia": 8.0,          # h produtivas por dia
     "liberacao_m": 250.0,      # m liberados antes da equipe seguinte entrar
@@ -172,3 +180,42 @@ DESCRICOES = {
 
 # Endereço público do app: só é usado se o navegador não informar o endereço da página.
 URL_APP = "https://controlepavimento.streamlit.app"
+
+
+# -----------------------------------------------------------------------------
+# Pavimento rígido (versão 3.3): concreto simples com fôrmas deslizantes.
+# DNIT 049/2013-ES. Valores de referência, a confirmar no projeto e no SICRO oficial
+# do estado: composições 4011533 (124,50 m³/h) e 4011537 (41,50 m/h), base SP 2026.
+# As quatro primeiras etapas são as mesmas do flexível. A sub-base fica a granular,
+# como referência: o projeto pode pedir sub-base tratada com cimento ou CCR
+# (DNIT 056/2013-ES).
+# -----------------------------------------------------------------------------
+ETAPAS_RIGIDO = [dict(e) for e in ETAPAS[:4]] + [
+    {"chave": "placas", "nome": "Placas de concreto", "codigo": "4011533",
+     "servico": "Pavimento de concreto com fôrmas deslizantes - areia e brita comerciais",
+     "producao_h": 124.50, "unidade": "m³", "medida": "volume", "espessura": "h_placa",
+     "espera": 0.0, "largura": "pista", "max_frente": 1, "folga_dia": True},
+    {"chave": "juntas", "nome": "Juntas (serragem e selagem)", "codigo": "4011537",
+     "servico": "Serragem de juntas em pavimento de concreto, limpeza e enchimento com selante a frio",
+     "producao_h": 41.50, "unidade": "m", "medida": "junta", "espessura": None,
+     "espera": 7.0, "largura": "pista", "max_frente": 8, "equipes_padrao": 5},
+    dict(ETAPAS[-1]),
+]
+TIPOS = ["Flexível (asfalto)", "Rígido (concreto)"]
+
+DESCRICOES.update({
+    "placas": ("Concretagem das placas com vibroacabadora de fôrmas deslizantes, já com textura e "
+               "cura química. Largura: pista. A vibroacabadora não pode parar, então as placas só "
+               "começam com cerca de 1 dia de sub-base pronta à frente.",
+               "Não entra: a usina de concreto (fornecimento máximo; a norma pede pelo menos 90 m³/h). "
+               "A colocação das barras de transferência acompanha a vibroacabadora (cestos à frente ou "
+               "inseridor automático) e não é contada à parte: premissa do app. Elas não estão na "
+               "composição SICRO das placas.",
+               "DNIT 049/2013-ES (Pavimento rígido com equipamento de fôrmas deslizantes)"),
+    "juntas": ("Serragem das juntas, limpeza e enchimento com selante. O corte transversal é feito com "
+               "o concreto entre 6 e 12 horas de idade e o longitudinal em até 24 horas: a serragem "
+               "precisa render pelo menos o mesmo que as placas, em turno defasado.",
+               "A espera depois desta etapa é a cura antes da sinalização (padrão 7 dias, premissa do "
+               "app: a norma proíbe tráfego durante a cura, mas não fixa o prazo).",
+               "DNIT 049/2013-ES, itens 5.3.9 a 5.3.11"),
+})
