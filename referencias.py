@@ -169,3 +169,6 @@ DESCRICOES = {
                     "",
                     "DNIT 100/2018-ES (Sinalização horizontal)"),
 }
+
+# Endereço público do app (usado no link "Salvar ou mandar esta obra").
+URL_APP = "https://pavimentojr.streamlit.app"

@@ -200,6 +200,11 @@ são resolvidas por Eliminação de Gauss com pivoteamento parcial (cap. 3). O r
 m/dia, pode substituir o ritmo do SICRO daquela etapa na nova previsão. O R² indica o quanto os
 pontos se alinham.
 
+**Avanço físico da obra (versão 3.2, aba Avanço do Excel).** Avanço da obra = Σ wⱼ·aⱼ, em que
+aⱼ é o percentual concluído da etapa j (do levantamento ou do planejado) e wⱼ = Dⱼ/ΣD, com
+Dⱼ = extensão/(ritmo da etapa) = dias de trabalho que a etapa leva para fazer a rodovia inteira.
+É um peso físico, na falta de custos; com a planilha orçamentária, o usual é o peso financeiro.
+
 ## 7. Validação (`testes.py`, resultado em `resultado_testes.txt`)
 
 | Teste | Resultado esperado |

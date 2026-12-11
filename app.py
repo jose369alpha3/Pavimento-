@@ -8,6 +8,7 @@ Rodar no computador:  streamlit run app.py
 
 import datetime as dt
 import io
+from urllib.parse import urlencode
 import math
 
 import numpy as np
@@ -18,7 +19,7 @@ import streamlit as st
 import metodos as mt
 import modelo as md
 from referencias import (CHUVA_DIAS_MES, DESCRICOES, DIAS_NO_MES, ETAPAS, FONTE_CHUVA, FONTE_SICRO,
-                         HORA_EXTRA_MAX_DIA, MESES, MUNICIPIOS, PREMISSAS)
+                         HORA_EXTRA_MAX_DIA, MESES, MUNICIPIOS, PREMISSAS, URL_APP)
 
 st.set_page_config(page_title="Cronograma de Pavimentação", page_icon="🛣️", layout="centered")
 
@@ -53,36 +54,67 @@ def estilo(fig, altura=420):
     return fig
 
 
+def lista_do_link(nome, n):
+    """Lê do link da obra uma lista de n números separados por vírgula (vazio = sem valor)."""
+    txt = st.query_params.get(nome)
+    if not txt:
+        return None
+    partes = txt.split(",")
+    if len(partes) != n:
+        return None
+    out = []
+    for x in partes:
+        x = x.strip()
+        try:
+            out.append(np.nan if x == "" else float(x))
+        except ValueError:
+            return None
+    return out
+
+
+def num_link(v):
+    """Número no formato do link: 12.5, 7, 0.15."""
+    return f"{float(v):g}"
+
+
+link_prod = lista_do_link("prod", len(ETAPAS))
+link_forn = lista_do_link("forn", len(ETAPAS))
+link_espera = lista_do_link("espera", len(ETAPAS))
+link_chuvas = lista_do_link("chuvas", 12)
+
 # =============================================================================
 st.title("🛣️ Cronograma de Pavimentação")
 st.write("Preencha os passos **1** e **2**. O cronograma aparece logo abaixo.")
 
 # ------------------------------------------------------------------ PASSO 1
 st.header("1. Dados da obra")
-nome_obra = st.text_input("Nome da obra", "Rodovia exemplo")
+nome_obra = st.text_input("Nome da obra", "Rodovia exemplo", key="obra", bind="query-params")
 c1, c2 = st.columns(2)
 extensao = c1.number_input("Extensão da rodovia (km)", min_value=0.25, max_value=300.0,
-                           value=10.0, step=0.5)
+                           value=10.0, step=0.5, key="km", bind="query-params")
 inicio = c2.date_input("Data de início", value=proxima_segunda(dt.date.today()),
-                       format="DD/MM/YYYY")
-dias_txt = st.radio("Dias de trabalho", ["Segunda a sexta", "Segunda a sábado"], horizontal=True)
+                       format="DD/MM/YYYY", key="inicio", bind="query-params")
+dias_txt = st.radio("Dias de trabalho", ["Segunda a sexta", "Segunda a sábado"], horizontal=True,
+                    key="dias", bind="query-params")
 dias_semana = 5 if dias_txt == "Segunda a sexta" else 6
 usar_chuva = st.checkbox("Descontar os dias de chuva (média de Cuiabá)", value=True,
+                         key="chuva", bind="query-params",
                          help="Usa o número médio de dias de chuva de cada mês (INMET). "
                               "Obra começando na época das chuvas demora mais.")
-usar_feriados = st.checkbox("Descontar feriados", value=True,
+usar_feriados = st.checkbox("Descontar feriados", value=True, key="feriados", bind="query-params",
                             help="Feriados nacionais e Sexta-feira Santa, mais os do município escolhido. "
                                  "Feriado que cai em dia de trabalho vira dia parado.")
 municipio, parar_carnaval = MUNICIPIOS[-1], False
 if usar_feriados:
     f1, f2 = st.columns(2)
-    municipio = f1.selectbox("Município da obra", MUNICIPIOS)
-    parar_carnaval = f2.checkbox("Parar no Carnaval", value=True,
+    municipio = f1.selectbox("Município da obra", MUNICIPIOS, key="municipio", bind="query-params")
+    parar_carnaval = f2.checkbox("Parar no Carnaval", value=True, key="carnaval", bind="query-params",
                                  help="Segunda e terça de Carnaval são ponto facultativo, não feriado.")
-tem_prazo = st.checkbox("Tenho um prazo para terminar")
+tem_prazo = st.checkbox("Tenho um prazo para terminar", key="tem_prazo", bind="query-params")
 prazo = None
 if tem_prazo:
-    prazo = st.date_input("Terminar até", value=inicio + dt.timedelta(days=90), format="DD/MM/YYYY")
+    prazo = st.date_input("Terminar até", value=inicio + dt.timedelta(days=90), format="DD/MM/YYYY",
+                          key="prazo", bind="query-params")
 
 # ------------------------------------------------------------------ PASSO 2
 st.header("2. Equipes de cada etapa")
@@ -91,10 +123,11 @@ st.caption("Desmarque o que a obra não tem. Use − e + para o número de equip
 usar_et, n_eq = [], []
 for e in ETAPAS:
     with st.container(horizontal=True, vertical_alignment="center", gap="small"):
-        u = st.checkbox(e["nome"], value=True, key=f"usar_{e['chave']}", width="stretch")
+        u = st.checkbox(e["nome"], value=True, key=f"usar_{e['chave']}", width="stretch",
+                        bind="query-params")
         n = st.number_input(f"Equipes de {e['nome']}", min_value=1, max_value=int(e["max_frente"]),
                             value=1, step=1, key=f"eq_{e['chave']}", label_visibility="collapsed",
-                            disabled=not u, width=130)
+                            disabled=not u, width=130, bind="query-params")
     usar_et.append(bool(u))
     n_eq.append(int(n))
 st.caption("O + para no máximo de equipes que cabem juntas no mesmo trecho: 2 no CBUQ, nos ligantes "
@@ -111,44 +144,44 @@ with st.expander("⚙️ Ajustes do engenheiro (opcional)"):
     st.markdown("**Seção da rodovia**")
     s1, s2, s3 = st.columns(3)
     p["largura"] = s1.number_input("Pista (m)", 3.0, 30.0, PREMISSAS["largura"], 0.5,
-                                   help="Pista de rolamento: 2 faixas de 3,5 m = 7 m.")
+                                   key="pista", bind="query-params", help="Pista de rolamento: 2 faixas de 3,5 m = 7 m.")
     p["acostamento"] = s2.number_input("Acostamento de cada lado (m)", 0.0, 5.0, PREMISSAS["acostamento"],
-                                       0.5, help="Do projeto (ex.: rodovia classe II em relevo plano: "
+                                       0.5, key="acost", bind="query-params", help="Do projeto (ex.: rodovia classe II em relevo plano: "
                                                  "2,50 m). Entra na regularização, sub-base, base e "
                                                  "imprimação, que são feitas junto com a pista "
                                                  "(DNIT 151/2010-ES).")
     p["largura_limpeza"] = s3.number_input("Largura de limpeza (m)", 0.0, 200.0, PREMISSAS["largura_limpeza"],
-                                           1.0, help="Do projeto: plataforma mais taludes. "
+                                           1.0, key="larg_limpeza", bind="query-params", help="Do projeto: plataforma mais taludes. "
                                                      "0 = igual à plataforma (pista + acostamentos).")
     st.markdown("**Espessuras do projeto de pavimento** (vêm do MeDiNa ou de outro método)")
     e1, e2, e3 = st.columns(3)
-    p["h_subbase"] = e1.number_input("Sub-base (m)", 0.05, 1.0, PREMISSAS["h_subbase"], 0.01)
-    p["h_base"] = e2.number_input("Base (m)", 0.05, 1.0, PREMISSAS["h_base"], 0.01)
-    p["h_revest"] = e3.number_input("Revestimento (m)", 0.02, 0.30, PREMISSAS["h_revest"], 0.01,
+    p["h_subbase"] = e1.number_input("Sub-base (m)", 0.05, 1.0, PREMISSAS["h_subbase"], 0.01, key="h_sub", bind="query-params")
+    p["h_base"] = e2.number_input("Base (m)", 0.05, 1.0, PREMISSAS["h_base"], 0.01, key="h_base", bind="query-params")
+    p["h_revest"] = e3.number_input("Revestimento (m)", 0.02, 0.30, PREMISSAS["h_revest"], 0.01, key="h_rev", bind="query-params",
                                     help="Revestimento em duas camadas: digite a espessura total. "
                                          "A usina e a equipe são as mesmas.")
     st.markdown("**Operação**")
     a1, a2 = st.columns(2)
-    p["horas_dia"] = a2.number_input("Horas produtivas por dia", 1.0, 24.0, PREMISSAS["horas_dia"], 0.5,
+    p["horas_dia"] = a2.number_input("Horas produtivas por dia", 1.0, 24.0, PREMISSAS["horas_dia"], 0.5, key="horas", bind="query-params",
                                      help="O SICRO supõe trabalho contínuo. Diminua para descontar "
                                           "esperas de material, ensaios e chuva.")
     p["liberacao_m"] = a1.number_input("Equipe seguinte entra após (m)", 50.0, 5000.0,
-                                       PREMISSAS["liberacao_m"], 50.0,
+                                       PREMISSAS["liberacao_m"], 50.0, key="lib", bind="query-params",
                                        help="Distância que uma equipe libera antes da próxima começar.")
     p["aterro_por_km"] = a2.number_input("Volume de aterro (m³ por km)", 0.0, 200000.0,
-                                         PREMISSAS["aterro_por_km"], 500.0)
-    p["densidade"] = a1.number_input("Densidade do CBUQ (t/m³)", 1.5, 3.0, PREMISSAS["densidade"], 0.05)
-    p["mobilizacao"] = a2.number_input("Mobilização (dias úteis)", 0.0, 120.0, PREMISSAS["mobilizacao"], 1.0)
+                                         PREMISSAS["aterro_por_km"], 500.0, key="aterro", bind="query-params")
+    p["densidade"] = a1.number_input("Densidade do CBUQ (t/m³)", 1.5, 3.0, PREMISSAS["densidade"], 0.05, key="dens", bind="query-params")
+    p["mobilizacao"] = a2.number_input("Mobilização (dias úteis)", 0.0, 120.0, PREMISSAS["mobilizacao"], 1.0, key="mob", bind="query-params")
     p["desmobilizacao"] = a1.number_input("Desmobilização (dias úteis)", 0.0, 120.0,
-                                          PREMISSAS["desmobilizacao"], 1.0)
+                                          PREMISSAS["desmobilizacao"], 1.0, key="desmob", bind="query-params")
     st.markdown("**Produção de referência (SICRO/DNIT) e espera depois de cada etapa**")
     base_ref = pd.DataFrame({
         "Etapa": [e["nome"] for e in ETAPAS],
         "Código SICRO": [e["codigo"] for e in ETAPAS],
-        "Produção por hora": [e["producao_h"] for e in ETAPAS],
+        "Produção por hora": link_prod or [e["producao_h"] for e in ETAPAS],
         "Unidade": [e["unidade"] for e in ETAPAS],
-        "Fornecimento máx. por hora": [np.nan] * len(ETAPAS),
-        "Espera depois (dias)": [e["espera"] for e in ETAPAS]})
+        "Fornecimento máx. por hora": link_forn or [np.nan] * len(ETAPAS),
+        "Espera depois (dias)": link_espera or [e["espera"] for e in ETAPAS]})
     tab_ref = st.data_editor(
         base_ref, hide_index=True, key="ref", disabled=["Etapa", "Código SICRO", "Unidade"],
         column_config={
@@ -165,8 +198,8 @@ with st.expander("⚙️ Ajustes do engenheiro (opcional)"):
                "equipes, a etapa não passa desse valor (as equipes dividem o material).")
     st.markdown("**Dias de chuva por mês** (dia com chuva = dia de trabalho perdido)")
     tab_chuva = st.data_editor(
-        pd.DataFrame({"Mês": MESES, "Dias com chuva": CHUVA_DIAS_MES}).set_index("Mês").T,
-        key="chuva", column_config={m: st.column_config.NumberColumn(m, min_value=0.0, max_value=28.0,
+        pd.DataFrame({"Mês": MESES, "Dias com chuva": link_chuvas or CHUVA_DIAS_MES}).set_index("Mês").T,
+        key="tab_chuva", column_config={m: st.column_config.NumberColumn(m, min_value=0.0, max_value=28.0,
                                                                       step=0.5, format="%.1f")
                                     for m in MESES})
     st.caption(f"Fonte: {FONTE_CHUVA}. Troque pelos dados do local da obra, se tiver.")
@@ -359,7 +392,9 @@ st.caption("Cada barra vai do primeiro dia ao último dia da etapa. As etapas se
 st.header("7. Acompanhamento da obra")
 st.caption("Use depois que a obra começar. Informe quantos km cada etapa já concluiu no "
            "levantamento de campo: o app compara com o planejado e refaz a previsão de término.")
+lev_ativo, feitos, dia_lev, t_lev = False, None, None, None
 if st.checkbox("Informar um levantamento de campo"):
+    lev_ativo = True
     padrao_lev = hoje if inicio < hoje <= fim else inicio + (fim - inicio) / 2
     dia_lev = st.date_input("Data do levantamento", value=padrao_lev, format="DD/MM/YYYY")
     t_lev = cal.tempo_ate(dia_lev)
@@ -454,6 +489,7 @@ if st.checkbox("Informar um levantamento de campo"):
                      f"{du_novo - prazo_du} dias úteis.")
 
 # ------------------------------------------------------------------ EXCEL
+st.header("8. Baixar e salvar")
 resumo_obra = pd.DataFrame({
     "Item": ["Obra", "Extensão (km)", "Início", "Término previsto", "Duração (dias úteis)",
              "Dias de trabalho", "Etapa que segura a obra", "Equipe seguinte entra após (m)",
@@ -474,15 +510,174 @@ tab_etapas = pd.DataFrame([{"Etapa": e["nome"], "Código SICRO": e["codigo"], "L
                             "Limite de fornecimento (m/dia)": round(e["limite"], 1) if e["limite"] else "-",
                             "Ritmo da etapa (m/dia)": round(md.capacidade(e), 1), "Espera depois (dias)": e["espera"]}
                            for e in etapas])
+# Avanço físico na data de referência: do levantamento, se houver; senão, o planejado para hoje.
+if lev_ativo:
+    data_ref, t_ref = dia_lev, t_lev
+else:
+    data_ref = min(max(hoje, inicio), fim)
+    t_ref = cal.tempo_ate(data_ref)
+sit_ref = md.situacao(res, t_ref)
+duracoes = [extensao * 1000 / md.capacidade(e) for e in etapas]     # dias de trabalho de cada etapa
+pesos = [100 * d / sum(duracoes) for d in duracoes]
+plan_pct = [float(x) for x in sit_ref["% feito"]]
+campo_pct = [100 * f / extensao for f in feitos] if lev_ativo else None
+geral_plan = sum(w * x for w, x in zip(pesos, plan_pct)) / 100
+geral_campo = sum(w * x for w, x in zip(pesos, campo_pct)) / 100 if lev_ativo else None
+geral = geral_campo if lev_ativo else geral_plan
+
+
+def aba_avanco(wb):
+    """Aba "Avanço": tabela por etapa, gráfico de disco da obra e barras por etapa."""
+    from openpyxl.chart import BarChart, DoughnutChart, Reference
+    from openpyxl.chart.label import DataLabelList
+    from openpyxl.chart.series import DataPoint
+    from openpyxl.styles import Font, PatternFill
+    ws = wb.create_sheet("Avanço", 0)
+    fonte = (f"levantamento de campo de {dmy(data_ref)}" if lev_ativo
+             else f"planejado para {dmy(data_ref)}")
+    ws["A1"] = f"Avanço físico — {nome_obra}"
+    ws["A1"].font = Font(bold=True, size=14)
+    ws["A2"] = f"Situação: {fonte}."
+    ws["A3"] = "Peso de cada etapa = dias de trabalho que ela leva para fazer a rodovia inteira."
+    ws["A4"] = "(O app não tem custos. Com a planilha orçamentária, use o peso financeiro.)"
+    cab = ["Etapa", "Peso (%)", "Planejado (%)"] + (["Campo (%)"] if lev_ativo else [])
+    for c, txt in enumerate(cab, 1):
+        cel = ws.cell(5, c, txt)
+        cel.font = Font(bold=True)
+        cel.fill = PatternFill("solid", fgColor="F3F3F3")
+    for i, e in enumerate(etapas):
+        lin = [e["nome"], round(pesos[i], 1), round(plan_pct[i], 1)]
+        if lev_ativo:
+            lin.append(round(campo_pct[i], 1))
+        for c, v in enumerate(lin, 1):
+            ws.cell(6 + i, c, v)
+    ult = 5 + len(etapas)
+    tot = ["Obra inteira (ponderado)", 100.0, round(geral_plan, 1)] + ([round(geral_campo, 1)] if lev_ativo else [])
+    for c, v in enumerate(tot, 1):
+        ws.cell(ult + 1, c, v).font = Font(bold=True)
+    for lin in ws.iter_rows(min_row=6, max_row=ult + 1, min_col=2, max_col=len(cab)):
+        for cel in lin:
+            cel.number_format = "0.0"
+    # dados do disco
+    r = ult + 3
+    ws.cell(r, 1, "Gráfico de disco").font = Font(bold=True)
+    ws.cell(r, 2, "%").font = Font(bold=True)
+    ws.cell(r + 1, 1, "Concluído"); ws.cell(r + 1, 2, round(geral, 1))
+    ws.cell(r + 2, 1, "A executar"); ws.cell(r + 2, 2, round(100 - geral, 1))
+    for k in (1, 2):
+        ws.cell(r + k, 2).number_format = '0.0"%"'
+    ws.column_dimensions["A"].width = 26
+    for col in "BCD":
+        ws.column_dimensions[col].width = 14
+
+    disco = DoughnutChart(holeSize=55)
+    disco.title = f"Obra {br(geral, 1)}% concluída ({dmy(data_ref)})"
+    disco.add_data(Reference(ws, min_col=2, min_row=r, max_row=r + 2), titles_from_data=True)
+    disco.set_categories(Reference(ws, min_col=1, min_row=r + 1, max_row=r + 2))
+    serie = disco.series[0]
+    for idx, cor in enumerate(["1F63B8", "E6E6E6"]):
+        pt = DataPoint(idx=idx)
+        pt.graphicalProperties.solidFill = cor
+        pt.graphicalProperties.line.solidFill = "FFFFFF"
+        serie.dPt.append(pt)
+    # sem rótulos no disco: o título traz o número e a tabela ao lado traz os dois valores
+    disco.legend.position = "b"
+    disco.height, disco.width = 8, 12
+    ws.add_chart(disco, f"A{r + 4}")
+
+    barras = BarChart()
+    barras.type = "bar"
+    barras.grouping = "clustered"
+    barras.title = "Avanço por etapa (%)"
+    barras.add_data(Reference(ws, min_col=3, max_col=len(cab), min_row=5, max_row=ult), titles_from_data=True)
+    barras.set_categories(Reference(ws, min_col=1, min_row=6, max_row=ult))
+    for s, cor in zip(barras.series, ["7FB2EC", "1F63B8"]):
+        s.graphicalProperties.solidFill = cor
+        s.graphicalProperties.line.noFill = True
+        s.dLbls = DataLabelList()
+        s.dLbls.showVal = True
+        s.dLbls.showSerName = False
+        s.dLbls.showCatName = False
+        s.dLbls.showLegendKey = False
+    barras.gapWidth = 60
+    barras.x_axis.tickLblSkip = 1                    # mostra o nome de todas as etapas
+    barras.x_axis.scaling.orientation = "maxMin"     # primeira etapa em cima
+    barras.y_axis.scaling.min, barras.y_axis.scaling.max = 0, 100
+    barras.y_axis.majorGridlines = None
+    barras.x_axis.delete = False
+    barras.y_axis.delete = False
+    barras.y_axis.number_format = "0"
+    if lev_ativo:
+        barras.legend.position = "b"
+    else:
+        barras.legend = None
+    barras.height, barras.width = 14, 16
+    ws.add_chart(barras, f"A{r + 21}")
+
+
 buf = io.BytesIO()
 with pd.ExcelWriter(buf, engine="openpyxl") as xw:
     resumo_obra.to_excel(xw, sheet_name="Resumo", index=False)
     tab_etapas.to_excel(xw, sheet_name="Etapas", index=False)
     tab.to_excel(xw, sheet_name="Cronograma", index=False)
+    aba_avanco(xw.book)
 st.download_button("📥 Baixar cronograma (Excel)", buf.getvalue(),
                    f"cronograma_{nome_obra.replace(' ', '_')}.xlsx",
                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                    type="primary")
+st.caption(f"A planilha abre na aba **Avanço**: gráfico de disco com {br(geral, 1)}% da obra concluída "
+           f"({'levantamento' if lev_ativo else 'planejado'} em {dmy(data_ref)}) e barras do avanço de "
+           "cada etapa.")
+
+# ------------------------------------------------------------------ LINK DA OBRA
+link = {"inicio": inicio.isoformat()}
+
+
+def no_link(chave, valor, padrao):
+    if valor != padrao:
+        link[chave] = ("true" if valor else "false") if isinstance(valor, bool) else (
+            num_link(valor) if isinstance(valor, (int, float)) else str(valor))
+
+
+no_link("obra", nome_obra, "Rodovia exemplo")
+no_link("km", extensao, 10.0)
+no_link("dias", dias_txt, "Segunda a sexta")
+no_link("chuva", usar_chuva, True)
+no_link("feriados", usar_feriados, True)
+if usar_feriados:
+    no_link("municipio", municipio, MUNICIPIOS[0])
+    no_link("carnaval", parar_carnaval, True)
+no_link("tem_prazo", tem_prazo, False)
+if tem_prazo:
+    link["prazo"] = prazo.isoformat()
+for i, e in enumerate(ETAPAS):
+    no_link(f"usar_{e['chave']}", usar_et[i], True)
+    no_link(f"eq_{e['chave']}", n_eq[i], 1)
+for chave, campo in [("pista", "largura"), ("acost", "acostamento"), ("larg_limpeza", "largura_limpeza"),
+                     ("h_sub", "h_subbase"), ("h_base", "h_base"), ("h_rev", "h_revest"),
+                     ("horas", "horas_dia"), ("lib", "liberacao_m"), ("aterro", "aterro_por_km"),
+                     ("dens", "densidade"), ("mob", "mobilizacao"), ("desmob", "desmobilizacao")]:
+    no_link(chave, float(p[campo]), float(PREMISSAS[campo]))
+prod_atual = [float(x) for x in tab_ref["Produção por hora"]]
+if any(abs(a - e["producao_h"]) > 1e-9 for a, e in zip(prod_atual, ETAPAS)):
+    link["prod"] = ",".join(num_link(x) for x in prod_atual)
+forn_atual = list(tab_ref["Fornecimento máx. por hora"])
+if any(not pd.isna(x) and x > 0 for x in forn_atual):
+    link["forn"] = ",".join("" if pd.isna(x) or x <= 0 else num_link(x) for x in forn_atual)
+esp_atual = [float(x) for x in tab_ref["Espera depois (dias)"]]
+if any(abs(a - float(e["espera"] or 0)) > 1e-9 for a, e in zip(esp_atual, ETAPAS)):
+    link["espera"] = ",".join(num_link(x) for x in esp_atual)
+chuva_atual = [float(tab_chuva.iloc[0][m]) for m in MESES]
+if any(abs(a - b) > 1e-9 for a, b in zip(chuva_atual, CHUVA_DIAS_MES)):
+    link["chuvas"] = ",".join(num_link(x) for x in chuva_atual)
+
+base_url = st.context.url or URL_APP
+if not any(h in base_url for h in ("localhost", "127.0.0.1")):
+    base_url = URL_APP
+st.markdown("**🔗 Salvar ou mandar esta obra**")
+st.code(base_url.rstrip("/") + "/?" + urlencode(link), language=None, wrap_lines=True)
+st.caption("Copie o link (botão no canto da caixa) e salve nos favoritos ou mande pelo WhatsApp: "
+           "quem abrir vê esta mesma obra. Os levantamentos de campo não vão no link.")
 
 # ------------------------------------------------------------------ PREMISSAS
 with st.expander("📄 Premissas e fontes"):

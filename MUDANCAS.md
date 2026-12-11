@@ -1,3 +1,15 @@
+# Mudanças da versão 3.2
+
+| O que mudou | Onde | Por quê |
+|---|---|---|
+| **Link da obra:** os campos dos passos 1 e 2 e dos ajustes do engenheiro ficam no endereço da página; as tabelas de produção, fornecimento, espera e chuva entram no link quando são alteradas | `app.py` (`bind="query-params"`, `lista_do_link`), `referencias.py: URL_APP` | Antes, ao recarregar a página, tudo voltava ao padrão. Agora dá para salvar nos favoritos ou mandar pelo WhatsApp. A data de início vai sempre no link |
+| **Aba "Avanço" no Excel:** tabela por etapa (peso, planejado, campo), gráfico de disco do avanço da obra e barras do avanço de cada etapa | `app.py: aba_avanco` | Pedido para o relatório. O disco mostra só concluído × a executar; as etapas vão em barras, porque os percentuais delas não somam 100% e não cabem num disco |
+| Seção "8. Baixar e salvar" | `app.py` | Junta a planilha e o link |
+
+Avanço da obra = média dos avanços das etapas, ponderada pelos dias de trabalho que cada etapa
+leva para fazer a rodovia inteira (o app não tem custos). Usa o levantamento de campo, se houver;
+senão, o planejado para hoje.
+
 # Mudanças da versão 3.1
 
 Motivo: depois da apresentação, a tela fica só com o que é aplicável na obra. A matemática
