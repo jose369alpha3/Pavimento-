@@ -19,7 +19,8 @@ import streamlit as st
 import metodos as mt
 import modelo as md
 from referencias import (CHUVA_DIAS_MES, DESCRICOES, DIAS_NO_MES, ETAPAS, FONTE_CHUVA, FONTE_SICRO,
-                         HORA_EXTRA_MAX_DIA, MESES, MUNICIPIOS, PREMISSAS, URL_APP)
+                         HORA_EXTRA_MAX_DIA, MESES, MUNICIPIOS, PREMISSAS)
+import referencias
 
 st.set_page_config(page_title="Cronograma de Pavimentação", page_icon="🛣️", layout="centered")
 
@@ -671,9 +672,9 @@ chuva_atual = [float(tab_chuva.iloc[0][m]) for m in MESES]
 if any(abs(a - b) > 1e-9 for a, b in zip(chuva_atual, CHUVA_DIAS_MES)):
     link["chuvas"] = ",".join(num_link(x) for x in chuva_atual)
 
-base_url = st.context.url or URL_APP
-if not any(h in base_url for h in ("localhost", "127.0.0.1")):
-    base_url = URL_APP
+# Endereço da página no navegador (sem os dados do link). No Streamlit Cloud o app roda dentro
+# de uma moldura com "/~/+" no caminho: o link usa o endereço público, sem essa parte.
+base_url = (st.context.url or getattr(referencias, "URL_APP", "")).split("/~/+")[0]
 st.markdown("**🔗 Salvar ou mandar esta obra**")
 st.code(base_url.rstrip("/") + "/?" + urlencode(link), language=None, wrap_lines=True)
 st.caption("Copie o link (botão no canto da caixa) e salve nos favoritos ou mande pelo WhatsApp: "
