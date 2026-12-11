@@ -119,8 +119,10 @@ MOB, DES, LIB = PREMISSAS["mobilizacao"], PREMISSAS["desmobilizacao"], PREMISSAS
 res0 = md.calcular(et0, 10, LIB, MOB, DES)
 confere("antes x depois: prazo padrão (dias)", res0["T"], 33.953265030701175, 1e-12)
 ref0 = [dict(e) for e in et0]; ref0[md.gargalo(et0)]["equipes"] += 1
-confere("antes x depois: +1 equipe no gargalo", md.calcular(ref0, 10, LIB, MOB, DES)["T"],
-        24.895967171010305, 1e-12)
+# Versão 2 (equipes pulando trechos): 24.895967171010305. Versão 3 (equipes juntas na
+# mesma frente): o valor muda por decisão de modelo; o teste 25 confere a regra nova.
+confere("antes x depois: +1 equipe no gargalo (versão 3)", md.calcular(ref0, 10, LIB, MOB, DES)["T"],
+        24.61728108301982, 1e-12)
 b0 = mt.bissecao(lambda a: md.calcular(et0, 10, LIB, MOB, DES, alfa=a)["T"] - 27, 1, 10, eps=1e-4)
 confere("antes x depois: bisseção em [1, 10] (alfa)", b0["raiz"], 1.4090003967285156, 1e-12)
 confere("antes x depois: bisseção em [1, 10] (iterações)", b0["iteracoes"], 17, 0)
@@ -179,5 +181,69 @@ bh = mt.bissecao(lambda a: md.calcular(et0, 10, LIB, MOB, DES, alfa=a)["T"] - 27
 confere("hora extra: iterações = teto(log2(2/1e-4))", bh["iteracoes"], math.ceil(math.log2(2 / 1e-4)), 0)
 confere("hora extra: b_final cumpre o prazo",
         float(md.calcular(et0, 10, LIB, MOB, DES, alfa=bh["b_final"])["T"] <= 27), 1.0)
+
+# =============================================================================
+# Versão 3: equipes juntas, máximo por frente, larguras por etapa e feriados
+# =============================================================================
+# 25. n equipes juntas = 1 equipe com n vezes o ritmo
+et2 = [dict(e) for e in et0]; et2[1]["equipes"] = 2
+et2b = [dict(e) for e in et0]; et2b[1]["ritmo"] = 2 * et0[1]["ritmo"]
+confere("2 equipes juntas = 1 equipe com o dobro do ritmo",
+        md.calcular(et2, 10, LIB, MOB, DES)["T"], md.calcular(et2b, 10, LIB, MOB, DES)["T"], 1e-12)
+
+# 26. Ninguém pula trecho: cada etapa só começa um trecho depois de terminar o anterior
+r3 = md.calcular([dict(e, equipes=3) for e in et0], 10, LIB, MOB, DES)
+em_ordem = all(r3["S"][j, s] >= r3["F"][j, s - 1] - 1e-12
+               for j in range(len(et0)) for s in range(1, len(r3["comp"])))
+confere("equipes avançam trecho a trecho, sem pular", float(em_ordem), 1.0)
+
+# 27. Com 1 equipe por etapa, a versão 3 dá o mesmo prazo da versão 2 (equipes iguais)
+confere("1 equipe por etapa: prazo igual ao da versão 2", res0["T"], 33.953265030701175, 1e-12)
+
+# 28. Máximo por frente: gargalo cheio -> sugestão para e diz "frente"
+et_cheia = [dict(e, max_frente=2) for e in et0]
+s2 = md.sugerir_equipes(et_cheia, 10, LIB, MOB, DES, 15.0)
+confere("frente cheia: sugestão para no máximo",
+        float(not s2["cabe"] and s2["motivo"] == "frente" and s2["limitada_por"] == "Aterro"), 1.0)
+confere("frente cheia: aterro ficou com 2 equipes (1 + 1 extra)", s2["extras"].get("Aterro", 0), 1, 0)
+
+# 29. Larguras: sem acostamento e sem largura de limpeza, ritmos iguais aos da versão 2
+iguais = all(abs(md.ritmo_m_dia(e, PREMISSAS) - md.ritmo_m_dia(dict(e, largura="pista"), PREMISSAS)) < 1e-12
+             for e in ETAPAS)
+confere("sem acostamento: ritmos iguais aos da versão 2", float(iguais), 1.0)
+
+# 30. Acostamento de 2,5 m: camadas na plataforma (12 m), CBUQ na pista (7 m)
+pa = dict(PREMISSAS, acostamento=2.5)
+reg = next(e for e in ETAPAS if e["chave"] == "subleito")
+confere("regularização na plataforma de 12 m", md.ritmo_m_dia(reg, pa), 672.80 * 8 / 12, 1e-9)
+confere("CBUQ continua na pista de 7 m", md.ritmo_m_dia(cbuq, pa), md.ritmo_m_dia(cbuq, PREMISSAS), 1e-12)
+lim = next(e for e in ETAPAS if e["chave"] == "limpeza")
+confere("limpeza 0 = igual à plataforma", md.ritmo_m_dia(lim, pa), 1532.91 * 8 / 12, 1e-9)
+confere("limpeza com largura do projeto (20 m)", md.ritmo_m_dia(lim, dict(pa, largura_limpeza=20.0)),
+        1532.91 * 8 / 20, 1e-9)
+
+# 31. Páscoa (datas conhecidas) e feriados móveis
+confere("Páscoa 2000 = 23/04", float(md.pascoa(2000) == dt.date(2000, 4, 23)), 1.0)
+confere("Páscoa 2024 = 31/03", float(md.pascoa(2024) == dt.date(2024, 3, 31)), 1.0)
+confere("Páscoa 2026 = 05/04", float(md.pascoa(2026) == dt.date(2026, 4, 5)), 1.0)
+confere("Páscoa 2027 = 28/03", float(md.pascoa(2027) == dt.date(2027, 3, 28)), 1.0)
+fc = md.feriados([2026, 2027], "Cuiabá", carnaval=True)
+confere("Sexta-feira Santa 2026 = 03/04", float(dt.date(2026, 4, 3) in fc), 1.0)
+confere("Corpus Christi 2026 = 04/06 (Cuiabá)", float(dt.date(2026, 6, 4) in fc), 1.0)
+confere("Carnaval 2027 = 08 e 09/02", float({dt.date(2027, 2, 8), dt.date(2027, 2, 9)} <= fc), 1.0)
+confere("Consciência Negra é nacional", float(dt.date(2027, 11, 20) in md.feriados([2027])), 1.0)
+
+# 32. Calendário com feriados: 34 dias de trabalho a partir de 07/12/2026 (seg a sex)
+#     sem feriados termina em 21/01/2027; Natal (sex 25/12) e Ano-Novo (sex 01/01) empurram
+#     2 dias úteis: 25/01/2027 (conferido à mão no calendário)
+c_sem = md.Calendario(dt.date(2026, 12, 7), 5)
+c_fer = md.Calendario(dt.date(2026, 12, 7), 5, None, md.feriados([2026, 2027]))
+confere("34 dias sem feriados -> 21/01/2027", float(c_sem.data(34.0) == dt.date(2027, 1, 21)), 1.0)
+confere("34 dias com feriados -> 25/01/2027", float(c_fer.data(34.0) == dt.date(2027, 1, 25)), 1.0)
+
+# 33. Feriado no fim de semana não muda nada (15/05/2027, aniversário de Várzea Grande, é sábado)
+c_n = md.Calendario(dt.date(2027, 5, 3), 5, None, md.feriados([2027]))
+c_vg = md.Calendario(dt.date(2027, 5, 3), 5, None, md.feriados([2027], "Várzea Grande"))
+confere("feriado no sábado não muda a data", float(c_n.data(20.0) == c_vg.data(20.0)), 1.0)
 
 print("\nTODOS OS TESTES PASSARAM" if falhas == 0 else f"\n{falhas} TESTE(S) FALHARAM")

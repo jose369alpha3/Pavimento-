@@ -5,19 +5,25 @@ rodoviária em **produção por trechos** ("trem de pavimentação") e mostra, p
 onde cada equipe deve estar. Projeto da disciplina de Cálculo Numérico (UFMT).
 
 ## Como usar
-1. Dados da obra: extensão, data de início, dias de trabalho, desconto de chuva e, se houver, o prazo.
-2. Equipes de cada etapa.
+1. Dados da obra: extensão, data de início, dias de trabalho, desconto de chuva, feriados (opcional)
+   e, se houver, o prazo.
+2. Equipes de cada etapa, com botões − e + (as equipes de uma etapa trabalham juntas, na mesma
+   frente, até o máximo por frente). Em "O que cada etapa faz": o que entra, o que não entra e a
+   norma DNIT vigente de cada serviço.
 3. O resultado aparece abaixo: data de término, etapa que segura a obra, situação num dia
    escolhido, gráfico de avanço, cronograma por etapa e planilha Excel.
 4. Acompanhamento: informe o levantamento de campo e veja a nova previsão de término.
 
 ## Modelo matemático
-- Ritmo de cada equipe (m/dia) = produção do SICRO por hora × horas por dia ÷ serviço por metro.
-- Cronograma: S(j,s) = max(F(j−1,s) + espera, F(j, s − equipes)); F = S + comprimento/ritmo.
+- Ritmo de cada equipe (m/dia) = produção do SICRO por hora × horas por dia ÷ serviço por metro,
+  com a largura de cada etapa (pista, plataforma com acostamentos ou largura de limpeza) e as
+  espessuras do projeto de pavimento.
+- Cronograma: S(j,s) = max(F(j−1,s) + espera, F(j, s − 1)); F = S + comprimento/(equipes × ritmo).
 - Limite de fornecimento: a etapa rende min(equipes × ritmo, fornecimento).
 - Calendário com chuva: cada dia vale 1 − (dias de chuva do mês ÷ dias do mês), com as normais
-  do INMET para Cuiabá.
-- Prazo: mais frentes (respeitando o fornecimento), hora extra calculada por bisseção
+  do INMET para Cuiabá. Feriados opcionais (nacionais, Sexta-feira Santa, Cuiabá ou Várzea Grande,
+  Carnaval), com a Páscoa calculada pelo algoritmo de Meeus/Jones/Butcher.
+- Prazo: mais equipes (respeitando o fornecimento e o máximo por frente), hora extra calculada por bisseção
   (Ruggiero & Lopes, cap. 2; menor α com T(α) ≤ prazo, limite de 2 h/dia da CLT) e sábados;
   comparação com o método da Posição Falsa.
 - Quadrados mínimos (cap. 6), com as equações normais resolvidas por Eliminação de Gauss
@@ -33,5 +39,5 @@ Composições do SICRO/DNIT (produção da equipe por hora). Ver `referencias.py
 - `referencias.py` – etapas, códigos e produções do SICRO, premissas
 - `testes.py` – testes com resultado conhecido, incluindo antes × depois (`python testes.py`)
 - `MODELAGEM.md` – modelo matemático, método numérico e validação
-- `MUDANCAS.md` – o que mudou da versão 1 para a 2 e por quê
+- `MUDANCAS.md` – o que mudou em cada versão e por quê
 - `resultado_testes.txt` – saída dos testes

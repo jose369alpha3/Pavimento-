@@ -7,12 +7,23 @@ do SICRO publicadas em orcamentor.com (base SP, 04/2026 e 07/2026).
 Antes de uso oficial, conferir no relatório analítico do SICRO/DNIT do
 estado e mês desejados.
 
-medida -> como a produção vira metros de pista:
-    "area"   : m² / largura da pista
+medida -> como a produção vira metros de rodovia:
+    "area"   : m² / largura
     "volume" : m³ / (largura x espessura)
     "massa"  : t  / (largura x espessura x densidade)
-    "aterro" : m³ / (volume de aterro por metro de pista)
-    "faixa"  : m² / (área de pintura por metro de pista)
+    "aterro" : m³ / (volume de aterro por metro de rodovia)
+    "faixa"  : m² / (área de pintura por metro de rodovia)
+
+largura -> em que largura a etapa trabalha (versão 3):
+    "pista"      : só a pista (pintura de ligação, CBUQ)
+    "plataforma" : pista + 2 acostamentos (regularização, sub-base, base, imprimação).
+                   DNIT 151/2010-ES: as camadas do acostamento são executadas junto
+                   com as camadas da pista.
+    "limpeza"    : largura de limpeza do projeto (0 = igual à plataforma)
+
+max_frente -> quantas equipes cabem juntas na mesma frente (trecho de 250 m).
+    Critério de campo do app, NÃO é norma: CBUQ e ligantes = 1 equipe por faixa
+    (pista de 2 faixas); demais etapas = até 3 equipes no mesmo trecho.
 """
 
 FONTE_SICRO = ("SICRO/DNIT - composições de custo (produção da equipe por hora), "
@@ -21,40 +32,52 @@ FONTE_SICRO = ("SICRO/DNIT - composições de custo (produção da equipe por ho
 ETAPAS = [
     {"chave": "limpeza", "nome": "Limpeza", "codigo": "5501700",
      "servico": "Desmatamento, destocamento e limpeza de área com árvores de diâmetro até 0,15 m",
-     "producao_h": 1532.91, "unidade": "m²", "medida": "area", "espessura": None, "espera": 0.0},
+     "producao_h": 1532.91, "unidade": "m²", "medida": "area", "espessura": None, "espera": 0.0,
+     "largura": "limpeza", "max_frente": 3},
     {"chave": "aterro", "nome": "Aterro", "codigo": "5502978",
      "servico": "Compactação de aterros a 100% do Proctor normal",
-     "producao_h": 168.20, "unidade": "m³", "medida": "aterro", "espessura": None, "espera": 0.0},
+     "producao_h": 168.20, "unidade": "m³", "medida": "aterro", "espessura": None, "espera": 0.0,
+     "largura": "pista", "max_frente": 3},
     {"chave": "subleito", "nome": "Regularização", "codigo": "4011209",
      "servico": "Regularização do subleito - 100% Proctor intermediário",
-     "producao_h": 672.80, "unidade": "m²", "medida": "area", "espessura": None, "espera": 0.0},
+     "producao_h": 672.80, "unidade": "m²", "medida": "area", "espessura": None, "espera": 0.0,
+     "largura": "plataforma", "max_frente": 3},
     {"chave": "subbase", "nome": "Sub-base", "codigo": "4011227",
      "servico": "Sub-base de solo estabilizado granulometricamente sem mistura com material "
                 "de jazida - 100% Proctor intermediário",
      "producao_h": 134.56, "unidade": "m³", "medida": "volume", "espessura": "h_subbase",
-     "espera": 0.0},
+     "espera": 0.0,
+     "largura": "plataforma", "max_frente": 3},
     {"chave": "base", "nome": "Base", "codigo": "4011276",
      "servico": "Base ou sub-base de brita graduada com brita comercial - 100% Proctor modificado",
      "producao_h": 113.18, "unidade": "m³", "medida": "volume", "espessura": "h_base",
-     "espera": 0.0},
+     "espera": 0.0,
+     "largura": "plataforma", "max_frente": 3},
     {"chave": "imprimacao", "nome": "Imprimação", "codigo": "4011351",
      "servico": "Imprimação com asfalto diluído",
-     "producao_h": 1125.00, "unidade": "m²", "medida": "area", "espessura": None, "espera": 2.0},
+     "producao_h": 1125.00, "unidade": "m²", "medida": "area", "espessura": None, "espera": 2.0,
+     "largura": "plataforma", "max_frente": 2},
     {"chave": "ligacao", "nome": "Pintura de ligação", "codigo": "4011353",
      "servico": "Pintura de ligação",
-     "producao_h": 1500.00, "unidade": "m²", "medida": "area", "espessura": None, "espera": 0.0},
+     "producao_h": 1500.00, "unidade": "m²", "medida": "area", "espessura": None, "espera": 0.0,
+     "largura": "pista", "max_frente": 2},
     {"chave": "cbuq", "nome": "Revestimento (CBUQ)", "codigo": "4011463",
      "servico": "Concreto asfáltico - faixa C-12,5 - areia e brita comerciais",
      "producao_h": 99.60, "unidade": "t", "medida": "massa", "espessura": "h_revest",
-     "espera": 0.0},
+     "espera": 0.0,
+     "largura": "pista", "max_frente": 2},
     {"chave": "sinalizacao", "nome": "Sinalização", "codigo": "5213400",
      "servico": "Pintura de faixa com tinta acrílica - espessura de 0,4 mm",
-     "producao_h": 177.07, "unidade": "m²", "medida": "faixa", "espessura": None, "espera": 0.0},
+     "producao_h": 177.07, "unidade": "m²", "medida": "faixa", "espessura": None, "espera": 0.0,
+     "largura": "pista", "max_frente": 2},
 ]
 
 # Premissas de geometria e operação (valores típicos, editáveis no app)
 PREMISSAS = {
     "largura": 7.0,            # m - pista simples, 2 faixas de 3,5 m
+    "acostamento": 0.0,        # m de cada lado (do projeto; ex.: classe II = 2,50 m).
+                               #   0 mantém os números das versões anteriores
+    "largura_limpeza": 0.0,    # m - do projeto (plataforma + taludes); 0 = igual à plataforma
     "h_subbase": 0.15,         # m
     "h_base": 0.15,            # m
     "h_revest": 0.05,          # m
@@ -79,3 +102,70 @@ FONTE_CHUVA = ("INMET - Normais Climatológicas do Brasil 1991-2020, Cuiabá: n�
 # Hora extra: CLT, art. 59, caput - no máximo 2 horas extras por dia; § 1º - pelo menos 50% a mais
 # (redação da Lei 13.467/2017). Constituição Federal, art. 7º, XIII - 8 h/dia e 44 h/semana.
 HORA_EXTRA_MAX_DIA = 2.0
+
+
+# -----------------------------------------------------------------------------
+# Feriados (versão 3). Conferidos em dez/2026.
+# Nacionais: Lei 662/1949 (1/1, 21/4, 1/5, 7/9, 2/11, 15/11, 25/12),
+# Lei 6.802/1980 (12/10) e Lei 14.759/2023 (20/11). A Sexta-feira Santa
+# (Páscoa - 2) é feriado religioso municipal (Lei 9.093/1995), adotado em
+# Cuiabá e Várzea Grande; o app a conta junto com os nacionais.
+# Municipais: Cuiabá - 8/4 (fundação), Corpus Christi (Páscoa + 60) e 8/12
+# (Nossa Senhora da Conceição), conforme decreto municipal de feriados de 2026;
+# Várzea Grande - 15/5 (aniversário). Carnaval é ponto facultativo (opcional).
+# -----------------------------------------------------------------------------
+FERIADOS_NACIONAIS = [
+    (1, 1, "Confraternização Universal"), (4, 21, "Tiradentes"), (5, 1, "Dia do Trabalho"),
+    (9, 7, "Independência"), (10, 12, "Nossa Senhora Aparecida"), (11, 2, "Finados"),
+    (11, 15, "Proclamação da República"), (11, 20, "Consciência Negra"), (12, 25, "Natal"),
+]
+FERIADOS_MUNICIPAIS = {
+    "Cuiabá": [(4, 8), ("pascoa", 60), (12, 8)],
+    "Várzea Grande": [(5, 15)],
+}
+MUNICIPIOS = ["Cuiabá", "Várzea Grande", "Outro (só nacionais)"]
+
+# -----------------------------------------------------------------------------
+# O que cada etapa faz (versão 3) - texto do app e normas DNIT vigentes,
+# conferidas no site do IPR/DNIT em dez/2026 (edição mais recente encontrada).
+# -----------------------------------------------------------------------------
+DESCRICOES = {
+    "limpeza": ("Desmatamento, destocamento e limpeza da faixa da obra (árvores de até 0,15 m de "
+                "diâmetro). Largura: a de limpeza do projeto.",
+                "Não entra: árvores maiores e bota-fora distante.",
+                "DNIT 104/2009-ES (Terraplenagem – Serviços preliminares)"),
+    "aterro": ("Espalhar, acertar a umidade e compactar o aterro a 100% do Proctor normal. Quantidade: "
+               "volume de aterro do projeto (m³ por km).",
+               "Não entra: escavação, carga e transporte do material. Eles entram pelo fornecimento "
+               "máximo (ajustes do engenheiro).",
+               "DNIT 108/2009-ES (Terraplenagem – Aterros; versão corrigida em 2025)"),
+    "subleito": ("Acerto e compactação da camada final do subleito a 100% do Proctor intermediário. "
+                 "Largura: plataforma (pista + acostamentos).",
+                 "Não entra: troca de solo ou reforço do subleito.",
+                 "DNIT 137/2010-ES (Regularização do subleito)"),
+    "subbase": ("Camada de solo estabilizado granulometricamente, sem mistura com material de jazida, "
+                "compactada a 100% do Proctor intermediário. Largura: plataforma.",
+                "Não entra: escavação e transporte do solo da jazida (fornecimento máximo).",
+                "DNIT 139/2010-ES (Sub-base estabilizada granulometricamente)"),
+    "base": ("Camada de brita graduada com brita comercial, compactada a 100% do Proctor modificado. "
+             "Largura: plataforma.",
+             "Não entra: transporte da brita até a pista (fornecimento máximo).",
+             "DNIT 141/2022-ES (Base estabilizada granulometricamente). Para brita graduada, confira a "
+             "especificação adotada no projeto."),
+    "imprimacao": ("Aplicação de asfalto diluído sobre a base pronta, para dar coesão e impermeabilizar. "
+                   "Largura: plataforma. Espera padrão de 2 dias (cura) antes da camada seguinte: "
+                   "premissa do app, confirme no projeto.",
+                   "",
+                   "DNIT 144/2014-ES (Imprimação com ligante asfáltico)"),
+    "ligacao": ("Aplicação de ligante asfáltico para colar a camada asfáltica na de baixo. Usada entre "
+                "camadas asfálticas ou quando o projeto pede. Largura: pista.",
+                "",
+                "DNIT 145/2012-ES (Pintura de ligação com ligante asfáltico)"),
+    "cbuq": ("Concreto asfáltico usinado a quente, espalhado pela vibroacabadora e compactado. "
+             "Largura: pista. Revestimento em duas camadas: digite a espessura total.",
+             "Não entra: a usina. A capacidade dela (t/h) entra como fornecimento máximo.",
+             "DNIT 031/2024-ES (Concreto asfáltico)"),
+    "sinalizacao": ("Pintura das faixas de bordo e de eixo com tinta acrílica (0,4 mm).",
+                    "",
+                    "DNIT 100/2018-ES (Sinalização horizontal)"),
+}

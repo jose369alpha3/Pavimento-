@@ -5,20 +5,27 @@ Ideia central (produção em fluxo, "trem de pavimentação"):
 a rodovia é dividida em trechos do tamanho da distância de liberação.
 Cada etapa j começa no trecho s no mais tarde destes dois momentos:
   (a) a etapa anterior terminou esse trecho e passou a espera (cura);
-  (b) a equipe da própria etapa ficou livre (terminou o trecho que ela
-      fazia antes).
-    S[j][s] = max( F[j-1][s] + espera[j-1] ,  F[j][s - n_j] )
-    F[j][s] = S[j][s] + comprimento[s] / ritmo_equipe[j]
-n_j = número de equipes da etapa j (a equipe k faz os trechos k, k+n, k+2n...).
+  (b) a própria etapa terminou o trecho anterior (s - 1).
+    S[j][s] = max( F[j-1][s] + espera[j-1] ,  F[j][s - 1] )
+    F[j][s] = S[j][s] + comprimento[s] / (n_j x ritmo_equipe[j])
+n_j = número de equipes da etapa j. Desde a versão 3, as n_j equipes trabalham
+JUNTAS na mesma frente (lado a lado, no mesmo trecho), avançando trecho a
+trecho na ordem da rodovia. Na versão 2 a equipe k fazia os trechos k, k+n,
+k+2n... e "pulava" por cima das outras, o que não acontece em obra.
 
 Limite de fornecimento (usina, frota, jazida): a etapa inteira não passa de
 R_j metros por dia, então cada uma das n_j equipes rende min(r_j, R_j / n_j)
 e a etapa rende min(n_j r_j, R_j).
 
+Largura de cada etapa (versão 3): limpeza na largura de limpeza do projeto;
+regularização, sub-base, base e imprimação na plataforma (pista + acostamentos,
+DNIT 151/2010-ES: as camadas do acostamento são executadas junto com as da
+pista); pintura de ligação e CBUQ só na pista.
+
 Os tempos são contados em dias de trabalho efetivo (número real) a partir do
 início. A classe Calendario converte esses tempos em datas, pulando os dias
-sem trabalho (fim de semana) e descontando a fração média de dias perdidos
-por chuva em cada mês.
+sem trabalho (fim de semana e, se pedido, feriados) e descontando a fração
+média de dias perdidos por chuva em cada mês.
 """
 
 import bisect
@@ -34,15 +41,32 @@ from referencias import ETAPAS, PREMISSAS
 # -----------------------------------------------------------------------------
 # 1. Ritmo de cada equipe (metros de pista por dia)
 # -----------------------------------------------------------------------------
+def largura_da_etapa(etapa, p):
+    """Largura (m) em que a etapa trabalha.
+
+    "pista"      : só a pista (pintura de ligação e CBUQ);
+    "plataforma" : pista + 2 acostamentos (regularização, sub-base, base, imprimação);
+    "limpeza"    : largura de limpeza do projeto (0 = igual à plataforma)."""
+    pista = p["largura"]
+    plataforma = pista + 2 * p.get("acostamento", 0.0)
+    tipo = etapa.get("largura", "pista")
+    if tipo == "plataforma":
+        return plataforma
+    if tipo == "limpeza":
+        lim = p.get("largura_limpeza", 0.0) or 0.0
+        return lim if lim > 0 else plataforma
+    return pista
+
+
 def metros_por_unidade(etapa, p):
-    """Quanto de serviço (m², m³ ou t) existe em 1 metro de pista."""
+    """Quanto de serviço (m², m³ ou t) existe em 1 metro de rodovia."""
     medida = etapa["medida"]
     if medida == "area":
-        return p["largura"]
+        return largura_da_etapa(etapa, p)
     if medida == "volume":
-        return p["largura"] * p[etapa["espessura"]]
+        return largura_da_etapa(etapa, p) * p[etapa["espessura"]]
     if medida == "massa":
-        return p["largura"] * p[etapa["espessura"]] * p["densidade"]
+        return largura_da_etapa(etapa, p) * p[etapa["espessura"]] * p["densidade"]
     if medida == "aterro":
         return p["aterro_por_km"] / 1000.0
     if medida == "faixa":
@@ -107,13 +131,12 @@ def calcular(etapas, extensao_km, liberacao_m, mobilizacao=0.0, desmobilizacao=0
     S = np.zeros((J, n_tr))
     F = np.zeros((J, n_tr))
     for j, e in enumerate(etapas):
-        r = ritmo_equipe(e, alfa)
-        n = max(1, int(e["equipes"]))
+        v = ritmo_equipe(e, alfa) * max(1, int(e["equipes"]))   # n equipes juntas
         for s in range(n_tr):
             a = F[j - 1, s] + etapas[j - 1]["espera"] if j > 0 else mobilizacao
-            b = F[j, s - n] if s >= n else mobilizacao
+            b = F[j, s - 1] if s >= 1 else mobilizacao
             S[j, s] = max(a, b)
-            F[j, s] = S[j, s] + comp[s] / r
+            F[j, s] = S[j, s] + comp[s] / v
     T = float(F.max()) + desmobilizacao
     return {"S": S, "F": F, "T": T, "comp": comp, "km0": km0, "km1": km1, "etapas": etapas,
             "mobilizacao": mobilizacao, "desmobilizacao": desmobilizacao}
@@ -125,32 +148,81 @@ def gargalo(etapas):
     return int(np.argmin(cap))
 
 
+def frente_cheia(e):
+    """True se a etapa já tem o máximo de equipes que cabem juntas na mesma frente."""
+    mx = e.get("max_frente")
+    return mx is not None and int(e["equipes"]) >= int(mx)
+
+
 def sugerir_equipes(etapas, extensao_km, liberacao_m, mob, desmob, prazo_t, max_extra=10):
     """Acrescenta 1 equipe por vez na etapa gargalo até caber no prazo.
 
     prazo_t = tempo de trabalho disponível até a data do prazo (número real).
-    Para se o gargalo estiver travado pelo fornecimento: aí mais equipes não
-    adiantam e a resposta indica qual etapa precisa de mais fornecimento."""
+    Para se o gargalo estiver travado pelo fornecimento ("fornecimento") ou se
+    a frente já tiver o máximo de equipes ("frente"): aí mais equipes não
+    adiantam e a resposta diz qual etapa e por quê."""
     atual = [dict(e) for e in etapas]
     extras = {}
     for _ in range(max_extra + 1):
         T = calcular(atual, extensao_km, liberacao_m, mob, desmob)["T"]
         if T <= prazo_t + 1e-9:
-            return {"cabe": True, "extras": extras, "T": T, "limitada_por": None}
+            return {"cabe": True, "extras": extras, "T": T, "limitada_por": None, "motivo": None}
         g = gargalo(atual)
         if limitada(atual[g]):
-            return {"cabe": False, "extras": extras, "T": T, "limitada_por": atual[g]["nome"]}
+            return {"cabe": False, "extras": extras, "T": T, "limitada_por": atual[g]["nome"],
+                    "motivo": "fornecimento"}
+        if frente_cheia(atual[g]):
+            return {"cabe": False, "extras": extras, "T": T, "limitada_por": atual[g]["nome"],
+                    "motivo": "frente"}
         atual[g]["equipes"] += 1
         extras[atual[g]["nome"]] = extras.get(atual[g]["nome"], 0) + 1
     T = calcular(atual, extensao_km, liberacao_m, mob, desmob)["T"]
-    return {"cabe": T <= prazo_t + 1e-9, "extras": extras, "T": T, "limitada_por": None}
+    return {"cabe": T <= prazo_t + 1e-9, "extras": extras, "T": T, "limitada_por": None,
+            "motivo": None}
 
 
 # -----------------------------------------------------------------------------
 # 3. Calendário (dias úteis -> datas)
 # -----------------------------------------------------------------------------
-def e_dia_util(d, dias_semana):
-    return d.weekday() < dias_semana      # 0 = segunda ... 5 = sábado
+def e_dia_util(d, dias_semana, feriados=None):
+    """0 = segunda ... 5 = sábado; feriados = conjunto de datas sem trabalho."""
+    return d.weekday() < dias_semana and not (feriados and d in feriados)
+
+
+def pascoa(ano):
+    """Domingo de Páscoa (calendário gregoriano), algoritmo de Meeus/Jones/Butcher."""
+    a, b, c = ano % 19, ano // 100, ano % 100
+    d, e = b // 4, b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    mes = (h + l - 7 * m + 114) // 31
+    dia = (h + l - 7 * m + 114) % 31 + 1
+    return dt.date(ano, mes, dia)
+
+
+def feriados(anos, municipio=None, carnaval=False):
+    """Conjunto de datas de feriado nos anos dados.
+
+    Nacionais (lei federal) + Sexta-feira Santa; municipais de Cuiabá ou de
+    Várzea Grande, se pedido; Carnaval (segunda e terça, ponto facultativo), se pedido."""
+    from referencias import FERIADOS_NACIONAIS, FERIADOS_MUNICIPAIS
+    out = set()
+    for ano in anos:
+        p = pascoa(ano)
+        out |= {dt.date(ano, m, d) for m, d, _ in FERIADOS_NACIONAIS}
+        out.add(p - dt.timedelta(days=2))                       # Sexta-feira Santa
+        for regra in FERIADOS_MUNICIPAIS.get(municipio, []):
+            if regra[0] == "pascoa":
+                out.add(p + dt.timedelta(days=regra[1]))        # ex.: Corpus Christi = +60
+            else:
+                out.add(dt.date(ano, regra[0], regra[1]))
+        if carnaval:
+            out |= {p - dt.timedelta(days=48), p - dt.timedelta(days=47)}
+    return out
 
 
 def lista_dias_uteis(inicio, dias_semana, n):
@@ -195,14 +267,16 @@ def dias_uteis_ate(inicio, fim, dias_semana):
 class Calendario:
     """Converte tempo de trabalho efetivo (dias, número real) em datas e vice-versa.
 
+    Feriados (se informados) não são dias de trabalho, como o fim de semana.
     Cada dia de trabalho d vale w(d) = 1 - perda[mês de d] dias efetivos, em que
     perda é a fração média de dias perdidos por chuva naquele mês (None = 0).
     O dia de trabalho i cobre o intervalo (A[i-1], A[i]] do tempo efetivo, sendo
     A o acumulado de w. Sem chuva, w = 1 e tudo volta à contagem de dias úteis.
     """
 
-    def __init__(self, inicio, dias_semana, perda=None):
+    def __init__(self, inicio, dias_semana, perda=None, feriados=None):
         self.inicio, self.dias_semana = inicio, dias_semana
+        self.feriados = set(feriados) if feriados else set()
         self.perda = None if perda is None else [min(max(float(x), 0.0), 0.95) for x in perda]
         self.dias, self.acum, self.pesos = [], [], []
         self._prox = inicio
@@ -212,7 +286,7 @@ class Calendario:
 
     def _um_dia(self):
         d = self._prox
-        while not e_dia_util(d, self.dias_semana):
+        while not e_dia_util(d, self.dias_semana, self.feriados):
             d += dt.timedelta(days=1)
         w = self.peso(d)
         self.dias.append(d)
@@ -290,7 +364,7 @@ def tabela_cronograma(res, cal):
         for s in range(len(res["comp"])):
             ini_t, fim_t = res["S"][j, s], res["F"][j, s]
             linhas.append({
-                "Etapa": e["nome"], "Equipe": s % n + 1,
+                "Etapa": e["nome"], "Equipes juntas": n,
                 "km início": round(res["km0"][s], 3), "km fim": round(res["km1"][s], 3),
                 "Início (dia de trabalho)": round(ini_t, 2), "Fim (dia de trabalho)": round(fim_t, 2),
                 "Data início": cal.data(ini_t + 1e-9),
@@ -325,8 +399,8 @@ def reprogramar(etapas, extensao_km, liberacao_m, t0, feitos_km, desmobilizacao=
     F = np.zeros((J, n_tr))
     pronto = np.zeros((J, n_tr), dtype=bool)
     for j, e in enumerate(etapas):
-        r = ritmo_equipe(e) if ritmos is None else ritmo_equipe(dict(e, ritmo=ritmos[j]))
         n = max(1, int(e["equipes"]))
+        v = n * (ritmo_equipe(e) if ritmos is None else ritmo_equipe(dict(e, ritmo=ritmos[j])))
         for s in range(n_tr):
             feito_m = min(max(feitos_km[j] * 1000 - km0[s] * 1000, 0.0), comp[s])
             falta = comp[s] - feito_m
@@ -337,6 +411,6 @@ def reprogramar(etapas, extensao_km, liberacao_m, t0, feitos_km, desmobilizacao=
                 a = t0
             else:
                 a = F[j - 1, s] + etapas[j - 1]["espera"]
-            b = F[j, s - n] if s >= n else t0
-            F[j, s] = max(a, b, t0) + falta / r
+            b = F[j, s - 1] if s >= 1 else t0
+            F[j, s] = max(a, b, t0) + falta / v
     return {"T": float(F.max()) + desmobilizacao, "F": F}

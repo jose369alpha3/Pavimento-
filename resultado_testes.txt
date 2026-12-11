@@ -21,7 +21,7 @@ OK    levantamento = planejado em t=20.5: obtido 31.9533, esperado 31.9533
 OK    levantamento = planejado em t=27.0: obtido 31.9533, esperado 31.9533
 OK    atraso de 1 km no aterro aumenta o prazo: obtido 1, esperado 1
 OK    antes x depois: prazo padrão (dias): obtido 33.9533, esperado 33.9533
-OK    antes x depois: +1 equipe no gargalo: obtido 24.896, esperado 24.896
+OK    antes x depois: +1 equipe no gargalo (versão 3): obtido 24.6173, esperado 24.6173
 OK    antes x depois: bisseção em [1, 10] (alfa): obtido 1.409, esperado 1.409
 OK    antes x depois: bisseção em [1, 10] (iterações): obtido 17, esperado 17
 OK    antes x depois: reprogramação: obtido 35.5392, esperado 35.5392
@@ -38,5 +38,26 @@ OK    bisseção com trecho plano: f(b) <= 0: obtido 1, esperado 1
 OK    T(alfa) contínua: maior variação em passo 0,001 < 0,05 dia: obtido 1, esperado 1
 OK    hora extra: iterações = teto(log2(2/1e-4)): obtido 15, esperado 15
 OK    hora extra: b_final cumpre o prazo: obtido 1, esperado 1
+OK    2 equipes juntas = 1 equipe com o dobro do ritmo: obtido 24.6173, esperado 24.6173
+OK    equipes avançam trecho a trecho, sem pular: obtido 1, esperado 1
+OK    1 equipe por etapa: prazo igual ao da versão 2: obtido 33.9533, esperado 33.9533
+OK    frente cheia: sugestão para no máximo: obtido 1, esperado 1
+OK    frente cheia: aterro ficou com 2 equipes (1 + 1 extra): obtido 1, esperado 1
+OK    sem acostamento: ritmos iguais aos da versão 2: obtido 1, esperado 1
+OK    regularização na plataforma de 12 m: obtido 448.533, esperado 448.533
+OK    CBUQ continua na pista de 7 m: obtido 948.571, esperado 948.571
+OK    limpeza 0 = igual à plataforma: obtido 1021.94, esperado 1021.94
+OK    limpeza com largura do projeto (20 m): obtido 613.164, esperado 613.164
+OK    Páscoa 2000 = 23/04: obtido 1, esperado 1
+OK    Páscoa 2024 = 31/03: obtido 1, esperado 1
+OK    Páscoa 2026 = 05/04: obtido 1, esperado 1
+OK    Páscoa 2027 = 28/03: obtido 1, esperado 1
+OK    Sexta-feira Santa 2026 = 03/04: obtido 1, esperado 1
+OK    Corpus Christi 2026 = 04/06 (Cuiabá): obtido 1, esperado 1
+OK    Carnaval 2027 = 08 e 09/02: obtido 1, esperado 1
+OK    Consciência Negra é nacional: obtido 1, esperado 1
+OK    34 dias sem feriados -> 21/01/2027: obtido 1, esperado 1
+OK    34 dias com feriados -> 25/01/2027: obtido 1, esperado 1
+OK    feriado no sábado não muda a data: obtido 1, esperado 1
 
 TODOS OS TESTES PASSARAM

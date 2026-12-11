@@ -17,8 +17,8 @@ import streamlit as st
 
 import metodos as mt
 import modelo as md
-from referencias import (CHUVA_DIAS_MES, DIAS_NO_MES, ETAPAS, FONTE_CHUVA, FONTE_SICRO,
-                         HORA_EXTRA_MAX_DIA, MESES, PREMISSAS)
+from referencias import (CHUVA_DIAS_MES, DESCRICOES, DIAS_NO_MES, ETAPAS, FONTE_CHUVA, FONTE_SICRO,
+                         HORA_EXTRA_MAX_DIA, MESES, MUNICIPIOS, PREMISSAS)
 
 st.set_page_config(page_title="Cronograma de Pavimentação", page_icon="🛣️", layout="centered")
 
@@ -70,6 +70,15 @@ dias_semana = 5 if dias_txt == "Segunda a sexta" else 6
 usar_chuva = st.checkbox("Descontar os dias de chuva (média de Cuiabá)", value=True,
                          help="Usa o número médio de dias de chuva de cada mês (INMET). "
                               "Obra começando na época das chuvas demora mais.")
+usar_feriados = st.checkbox("Descontar feriados", value=False,
+                            help="Feriados nacionais e Sexta-feira Santa, mais os do município escolhido. "
+                                 "Feriado que cai em dia de trabalho vira dia parado.")
+municipio, parar_carnaval = MUNICIPIOS[-1], False
+if usar_feriados:
+    f1, f2 = st.columns(2)
+    municipio = f1.selectbox("Município da obra", MUNICIPIOS)
+    parar_carnaval = f2.checkbox("Parar no Carnaval", value=True,
+                                 help="Segunda e terça de Carnaval são ponto facultativo, não feriado.")
 tem_prazo = st.checkbox("Tenho um prazo para terminar")
 prazo = None
 if tem_prazo:
@@ -77,23 +86,49 @@ if tem_prazo:
 
 # ------------------------------------------------------------------ PASSO 2
 st.header("2. Equipes de cada etapa")
-st.caption("Desmarque o que a obra não tem. Mude o número de equipes se for o caso.")
-base_equipes = pd.DataFrame({"Usar": [True] * len(ETAPAS),
-                             "Etapa": [e["nome"] for e in ETAPAS],
-                             "Equipes": [1] * len(ETAPAS)})
-tab_equipes = st.data_editor(
-    base_equipes, hide_index=True, key="equipes", disabled=["Etapa"],
-    column_config={
-        "Usar": st.column_config.CheckboxColumn("Usar"),
-        "Etapa": st.column_config.TextColumn("Etapa"),
-        "Equipes": st.column_config.NumberColumn("Equipes", min_value=1, max_value=10, step=1),
-    })
+st.caption("Desmarque o que a obra não tem. Use − e + para o número de equipes: as equipes de uma "
+           "etapa trabalham juntas, na mesma frente.")
+usar_et, n_eq = [], []
+for e in ETAPAS:
+    with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+        u = st.checkbox(e["nome"], value=True, key=f"usar_{e['chave']}", width="stretch")
+        n = st.number_input(f"Equipes de {e['nome']}", min_value=1, max_value=int(e["max_frente"]),
+                            value=1, step=1, key=f"eq_{e['chave']}", label_visibility="collapsed",
+                            disabled=not u, width=130)
+    usar_et.append(bool(u))
+    n_eq.append(int(n))
+st.caption("O + para no máximo de equipes que cabem juntas no mesmo trecho: 2 no CBUQ, nos ligantes "
+           "e na sinalização (uma por faixa); 3 nas demais. É critério de campo do app, não norma.")
+with st.expander("📋 O que cada etapa faz"):
+    for e in ETAPAS:
+        faz, nao, norma = DESCRICOES[e["chave"]]
+        st.markdown(f"**{e['nome']}** — {faz}" + (f" {nao}" if nao else "") +
+                    f"  \n*Norma:* {norma}. *SICRO:* {e['codigo']}.")
 
 with st.expander("⚙️ Ajustes do engenheiro (opcional)"):
     st.caption("Já vem com valores típicos. Mude só se tiver os dados do projeto.")
     p = dict(PREMISSAS)
+    st.markdown("**Seção da rodovia**")
+    s1, s2, s3 = st.columns(3)
+    p["largura"] = s1.number_input("Pista (m)", 3.0, 30.0, PREMISSAS["largura"], 0.5,
+                                   help="Pista de rolamento: 2 faixas de 3,5 m = 7 m.")
+    p["acostamento"] = s2.number_input("Acostamento de cada lado (m)", 0.0, 5.0, PREMISSAS["acostamento"],
+                                       0.5, help="Do projeto (ex.: rodovia classe II em relevo plano: "
+                                                 "2,50 m). Entra na regularização, sub-base, base e "
+                                                 "imprimação, que são feitas junto com a pista "
+                                                 "(DNIT 151/2010-ES).")
+    p["largura_limpeza"] = s3.number_input("Largura de limpeza (m)", 0.0, 200.0, PREMISSAS["largura_limpeza"],
+                                           1.0, help="Do projeto: plataforma mais taludes. "
+                                                     "0 = igual à plataforma (pista + acostamentos).")
+    st.markdown("**Espessuras do projeto de pavimento** (vêm do MeDiNa ou de outro método)")
+    e1, e2, e3 = st.columns(3)
+    p["h_subbase"] = e1.number_input("Sub-base (m)", 0.05, 1.0, PREMISSAS["h_subbase"], 0.01)
+    p["h_base"] = e2.number_input("Base (m)", 0.05, 1.0, PREMISSAS["h_base"], 0.01)
+    p["h_revest"] = e3.number_input("Revestimento (m)", 0.02, 0.30, PREMISSAS["h_revest"], 0.01,
+                                    help="Revestimento em duas camadas: digite a espessura total. "
+                                         "A usina e a equipe são as mesmas.")
+    st.markdown("**Operação**")
     a1, a2 = st.columns(2)
-    p["largura"] = a1.number_input("Largura da pista (m)", 3.0, 30.0, PREMISSAS["largura"], 0.5)
     p["horas_dia"] = a2.number_input("Horas produtivas por dia", 1.0, 24.0, PREMISSAS["horas_dia"], 0.5,
                                      help="O SICRO supõe trabalho contínuo. Diminua para descontar "
                                           "esperas de material, ensaios e chuva.")
@@ -102,12 +137,9 @@ with st.expander("⚙️ Ajustes do engenheiro (opcional)"):
                                        help="Distância que uma equipe libera antes da próxima começar.")
     p["aterro_por_km"] = a2.number_input("Volume de aterro (m³ por km)", 0.0, 200000.0,
                                          PREMISSAS["aterro_por_km"], 500.0)
-    p["h_subbase"] = a1.number_input("Espessura da sub-base (m)", 0.05, 1.0, PREMISSAS["h_subbase"], 0.01)
-    p["h_base"] = a2.number_input("Espessura da base (m)", 0.05, 1.0, PREMISSAS["h_base"], 0.01)
-    p["h_revest"] = a1.number_input("Espessura do revestimento (m)", 0.02, 0.30, PREMISSAS["h_revest"], 0.01)
-    p["densidade"] = a2.number_input("Densidade do CBUQ (t/m³)", 1.5, 3.0, PREMISSAS["densidade"], 0.05)
-    p["mobilizacao"] = a1.number_input("Mobilização (dias úteis)", 0.0, 120.0, PREMISSAS["mobilizacao"], 1.0)
-    p["desmobilizacao"] = a2.number_input("Desmobilização (dias úteis)", 0.0, 120.0,
+    p["densidade"] = a1.number_input("Densidade do CBUQ (t/m³)", 1.5, 3.0, PREMISSAS["densidade"], 0.05)
+    p["mobilizacao"] = a2.number_input("Mobilização (dias úteis)", 0.0, 120.0, PREMISSAS["mobilizacao"], 1.0)
+    p["desmobilizacao"] = a1.number_input("Desmobilização (dias úteis)", 0.0, 120.0,
                                           PREMISSAS["desmobilizacao"], 1.0)
     st.markdown("**Produção de referência (SICRO/DNIT) e espera depois de cada etapa**")
     base_ref = pd.DataFrame({
@@ -142,19 +174,20 @@ with st.expander("⚙️ Ajustes do engenheiro (opcional)"):
 # ------------------------------------------------------------------ CÁLCULO
 etapas = []
 for i, e in enumerate(ETAPAS):
-    if not bool(tab_equipes.loc[i, "Usar"]):
+    if not usar_et[i]:
         continue
     prod = tab_ref.loc[i, "Produção por hora"]
     forn = tab_ref.loc[i, "Fornecimento máx. por hora"]
     e2 = dict(e, producao_h=e["producao_h"] if pd.isna(prod) or prod <= 0 else float(prod))
-    etapas.append({"nome": e["nome"], "codigo": e["codigo"], "unidade": e["unidade"],
+    etapas.append({"nome": e["nome"], "chave": e["chave"], "codigo": e["codigo"], "unidade": e["unidade"],
+                   "max_frente": e["max_frente"], "largura_m": md.largura_da_etapa(e, p),
                    "producao_h": e2["producao_h"],
                    "fornecimento_h": None if pd.isna(forn) or forn <= 0 else float(forn),
                    "limite": None if pd.isna(forn) or forn <= 0
                    else float(forn) * p["horas_dia"] / md.metros_por_unidade(e2, p),
                    "servico_por_m": md.metros_por_unidade(e2, p),
                    "ritmo": md.ritmo_m_dia(e2, p),
-                   "equipes": 1 if pd.isna(tab_equipes.loc[i, "Equipes"]) else max(1, int(tab_equipes.loc[i, "Equipes"])),
+                   "equipes": min(max(1, n_eq[i]), int(e["max_frente"])),
                    "espera": 0.0 if pd.isna(tab_ref.loc[i, "Espera depois (dias)"]) else float(tab_ref.loc[i, "Espera depois (dias)"]),
                    "cor": CORES[i % len(CORES)]})
 if not etapas:
@@ -164,7 +197,9 @@ if not etapas:
 mob, desmob, lib = p["mobilizacao"], p["desmobilizacao"], p["liberacao_m"]
 chuva_dias = [0.0 if pd.isna(v) else float(v) for v in tab_chuva.iloc[0].tolist()]
 perda = [c / d for c, d in zip(chuva_dias, DIAS_NO_MES)] if usar_chuva else None
-cal = md.Calendario(inicio, dias_semana, perda)
+fer = (md.feriados(range(inicio.year, inicio.year + 6), municipio, parar_carnaval)
+       if usar_feriados else set())
+cal = md.Calendario(inicio, dias_semana, perda, fer)
 res = md.calcular(etapas, extensao, lib, mob, desmob)
 T = res["T"]
 fim = cal.data(T)
@@ -186,7 +221,7 @@ r1.metric("A obra termina em", dmy(fim))
 r2.metric("Duração", f"{du_total} dias úteis", f"cerca de {br(du_total / dias_semana, 0)} semanas",
           delta_color="off", delta_arrow="off")
 if perda is not None:
-    cal_seco = md.Calendario(inicio, dias_semana)
+    cal_seco = md.Calendario(inicio, dias_semana, None, fer)
     fim_seco = cal_seco.data(T)
     a_mais = du_total - cal_seco.dias_uteis(fim_seco)
     if a_mais > 0:
@@ -195,14 +230,25 @@ if perda is not None:
 if md.limitada(eg):
     txt_g = (f"Ela já está no **limite de fornecimento** ({br(eg['limite'], 0)} m por dia): mais "
              "equipes nela não adiantam. Para acelerar, aumente o fornecimento (usina, caminhões, jazida).")
+elif md.frente_cheia(eg):
+    txt_g = (f"Ela já tem o **máximo de {eg['max_frente']} equipes** que cabem juntas na mesma frente. "
+             "Para acelerar: abra outra frente de obra (outro trecho, com todas as etapas), use hora "
+             "extra ou trabalhe aos sábados.")
 else:
     ganho = du_total - cal.dias_uteis(fim_ref)
-    txt_g = (f"Com **mais 1 frente de serviço** nela, a obra terminaria em **{dmy(fim_ref)}** "
-             f"({du(ganho)} a menos), **se houver equipamento, material e transporte** para "
-             "essa frente." if ganho > 0 else
-             "Como a obra é curta, mais 1 frente nela não muda a data de término.")
+    txt_g = (f"Com **mais 1 equipe** nela, trabalhando junto na mesma frente, a obra terminaria em "
+             f"**{dmy(fim_ref)}** ({du(ganho)} a menos), **se houver equipamento, material e "
+             "transporte** para essa equipe." if ganho > 0 else
+             "Mais 1 equipe nela não muda a data de término: a etapa seguinte passa a segurar a obra.")
 st.info(f"**Etapa que segura a obra: {eg['nome']}** — a mais lenta, com "
         f"{br(md.capacidade(eg), 0)} m por dia. " + txt_g)
+plataforma = p["largura"] + 2 * p["acostamento"]
+st.caption(f"Calculado com: pista de {br(p['largura'], 1)} m e plataforma de {br(plataforma, 1)} m; "
+           f"sub-base {br(100 * p['h_subbase'], 0)} cm, base {br(100 * p['h_base'], 0)} cm e "
+           f"revestimento {br(100 * p['h_revest'], 0)} cm; "
+           + (("feriados nacionais" if municipio == MUNICIPIOS[-1] else f"feriados nacionais e de {municipio}")
+              + (", com Carnaval" if parar_carnaval else "") if usar_feriados else "sem feriados")
+           + ". Mude em ⚙️ Ajustes do engenheiro.")
 
 if prazo is not None:
     if T <= prazo_t + 1e-9:
@@ -212,14 +258,18 @@ if prazo is not None:
         sug = md.sugerir_equipes(etapas, extensao, lib, mob, desmob, prazo_t)
         if sug["cabe"] and sug["extras"]:
             txt = ", ".join(f"+{n} em {k}" for k, n in sug["extras"].items())
-            st.markdown(f"**Opção 1 — mais frentes de serviço:** {txt}. Termina em "
-                        f"{dmy(cal.data(sug['T']))}. Cada frente nova precisa de equipamento, "
+            st.markdown(f"**Opção 1 — mais equipes:** {txt}. Termina em "
+                        f"{dmy(cal.data(sug['T']))}. Cada equipe nova precisa de equipamento, "
                         "material e transporte próprios.")
+        elif sug["limitada_por"] and sug["motivo"] == "frente":
+            st.markdown(f"**Opção 1 — mais equipes:** não resolve. {sug['limitada_por']} já tem o "
+                        "máximo de equipes que cabem na mesma frente: seria preciso abrir outra frente "
+                        "de obra (outro trecho, com todas as etapas).")
         elif sug["limitada_por"]:
-            st.markdown(f"**Opção 1 — mais frentes de serviço:** não resolve. {sug['limitada_por']} "
+            st.markdown(f"**Opção 1 — mais equipes:** não resolve. {sug['limitada_por']} "
                         "está no limite de fornecimento: é preciso aumentar o fornecimento dessa etapa.")
         else:
-            st.markdown("**Opção 1 — mais frentes de serviço:** só acrescentar frentes não resolve.")
+            st.markdown("**Opção 1 — mais equipes:** só acrescentar equipes não resolve.")
         H = p["horas_dia"]
         f_prazo = lambda a: md.calcular(etapas, extensao, lib, mob, desmob, alfa=a)["T"] - prazo_t
         b = mt.bissecao(f_prazo, 1.0, 24.0 / H, eps=1e-4)
@@ -237,7 +287,7 @@ if prazo is not None:
         else:
             st.markdown("**Opção 2 — hora extra:** não resolve nem com 24 h de trabalho por dia.")
         if dias_semana == 5:
-            cal_sab = md.Calendario(inicio, 6, perda)
+            cal_sab = md.Calendario(inicio, 6, perda, fer)
             fim_sab = cal_sab.data(T)
             cabe_sab = T <= cal_sab.tempo_ate(prazo) + 1e-9
             st.markdown(f"**Opção 3 — trabalhar aos sábados:** termina em {dmy(fim_sab)} "
@@ -417,11 +467,17 @@ if st.checkbox("Informar um levantamento de campo"):
 resumo_obra = pd.DataFrame({
     "Item": ["Obra", "Extensão (km)", "Início", "Término previsto", "Duração (dias úteis)",
              "Dias de trabalho", "Etapa que segura a obra", "Equipe seguinte entra após (m)",
-             "Horas produtivas por dia", "Desconto de chuva", "Fonte das produções", "Fonte da chuva"],
+             "Horas produtivas por dia", "Pista (m)", "Acostamento de cada lado (m)",
+             "Largura de limpeza (m)", "Espessuras sub-base / base / revestimento (m)",
+             "Desconto de chuva", "Feriados", "Fonte das produções", "Fonte da chuva"],
     "Valor": [nome_obra, extensao, dmy(inicio), dmy(fim), du_total, dias_txt, eg["nome"], lib,
-              p["horas_dia"], "sim" if usar_chuva else "não", FONTE_SICRO,
-              FONTE_CHUVA if usar_chuva else "-"]})
-tab_etapas = pd.DataFrame([{"Etapa": e["nome"], "Código SICRO": e["codigo"],
+              p["horas_dia"], p["largura"], p["acostamento"],
+              p["largura_limpeza"] if p["largura_limpeza"] > 0 else plataforma,
+              f"{p['h_subbase']} / {p['h_base']} / {p['h_revest']}",
+              "sim" if usar_chuva else "não",
+              (municipio + (" + Carnaval" if parar_carnaval else "")) if usar_feriados else "não",
+              FONTE_SICRO, FONTE_CHUVA if usar_chuva else "-"]})
+tab_etapas = pd.DataFrame([{"Etapa": e["nome"], "Código SICRO": e["codigo"], "Largura (m)": e["largura_m"],
                             "Produção por hora": e["producao_h"], "Unidade": e["unidade"],
                             "Ritmo de 1 equipe (m/dia)": round(e["ritmo"], 1),
                             "Equipes": e["equipes"],
@@ -444,8 +500,11 @@ with st.expander("📐 Como o app calcula (modelo matemático)"):
                 "de pista por dia:")
     st.latex(r"r_j = \frac{P_j \cdot H}{q_j}\quad\left[\frac{\text{m}}{\text{dia}}\right]")
     st.caption("P = produção da equipe (SICRO, por hora); H = horas por dia; q = serviço por metro "
-               "de pista (m², m³ ou t por m, conforme largura, espessura e densidade).")
-    st.dataframe(pd.DataFrame([{"Etapa": e["nome"], "P (por h)": f"{br(e['producao_h'], 2)} {e['unidade']}",
+               "de rodovia (m², m³ ou t por m, conforme a largura da etapa, a espessura e a densidade). "
+               "Largura: limpeza na largura de limpeza; regularização, sub-base, base e imprimação na "
+               "plataforma (pista + acostamentos); ligante e CBUQ na pista.")
+    st.dataframe(pd.DataFrame([{"Etapa": e["nome"], "Largura (m)": br(e["largura_m"], 1),
+                                "P (por h)": f"{br(e['producao_h'], 2)} {e['unidade']}",
                                 "q (por m)": f"{br(e['servico_por_m'], 3)} {e['unidade']}",
                                 "r (m/dia)": round(e["ritmo"]),
                                 "R (m/dia)": br(e["limite"], 0) if e["limite"] else "sem limite"}
@@ -453,16 +512,18 @@ with st.expander("📐 Como o app calcula (modelo matemático)"):
     st.markdown("**Limite de fornecimento** — a etapa inteira não passa do que a usina, a frota ou a "
                 "jazida entrega por dia (R, na mesma conta do ritmo). Com n equipes:")
     st.latex(r"P_{etapa} = \min(n_j\, r_j,\; R_j),\qquad R_j = \frac{C_j \cdot H}{q_j}")
-    st.caption("C = fornecimento máximo por hora (ex.: CBUQ: capacidade da usina em t/h). Cada "
-               "equipe rende min(r, R/n): quando n r ≥ R, mais equipes não aumentam o ritmo.")
+    st.caption("C = fornecimento máximo por hora (ex.: CBUQ: capacidade da usina em t/h). Quando "
+               "n r ≥ R, mais equipes não aumentam o ritmo.")
 
     st.markdown("**2. Cronograma em fluxo** — a rodovia é dividida em trechos de comprimento "
                 f"L = {br(lib, 0)} m. A etapa j começa no trecho s quando a etapa anterior terminou "
-                "esse trecho (mais a espera) **e** a própria equipe ficou livre:")
-    st.latex(r"S_{j,s} = \max\left(F_{j-1,s} + e_{j-1},\; F_{j,\,s-n_j}\right),\qquad "
-             r"F_{j,s} = S_{j,s} + \frac{L_s}{\alpha\, \min(r_j,\, R_j/n_j)}")
+                "esse trecho (mais a espera) **e** a própria etapa terminou o trecho anterior. As n "
+                "equipes de uma etapa trabalham juntas, na mesma frente:")
+    st.latex(r"S_{j,s} = \max\left(F_{j-1,s} + e_{j-1},\; F_{j,\,s-1}\right),\qquad "
+             r"F_{j,s} = S_{j,s} + \frac{L_s}{\alpha\, \min(n_j\, r_j,\, R_j)}")
     st.latex(r"T(\alpha) = \max_{j,s} F_{j,s} + T_{desmob}")
-    st.caption("n = número de equipes da etapa; e = espera (cura); α = fator de horas: multiplica "
+    st.caption("n = número de equipes da etapa (até o máximo por frente); e = espera (cura); "
+               "α = fator de horas: multiplica "
                "as horas produtivas de equipes e fornecimento (α = 1 no cronograma normal; "
                "α = (H + h_extra)/H com hora extra). Essa regra é a passagem de ida do CPM aplicada "
                "à rede etapa × trecho. Os tempos estão em dias de trabalho efetivo; o calendário "
@@ -517,7 +578,8 @@ with st.expander("📐 Como o app calcula (modelo matemático)"):
             st.markdown(f"**Comparação — Posição Falsa** (cap. 2, critério |f(x)| < 10⁻⁴ dia): "
                         f"raiz {br(fp['raiz'], 4)} em {fp['iteracoes']} iterações. Ela {txt_fp}")
 
-    st.markdown("**4. Calendário com chuva** — cada dia de trabalho d vale w(d) = 1 − c(m)/D(m) "
+    st.markdown("**4. Calendário com chuva e feriados** — feriados (se marcados) não são dias de "
+                "trabalho, como o fim de semana. Cada dia de trabalho d vale w(d) = 1 − c(m)/D(m) "
                 "dias efetivos, em que c(m) é o número médio de dias de chuva do mês e D(m) os dias "
                 "do mês. A data de término é o primeiro dia em que o acumulado de w alcança T:")
     st.latex(r"\text{término} = \min\{\, d : \textstyle\sum_{d' \le d} w(d') \ge T \,\}")
@@ -532,7 +594,12 @@ with st.expander("📐 Como o app calcula (modelo matemático)"):
     st.markdown("- Produções do SICRO supõem trabalho contínuo; o fornecimento só limita se for informado.\n"
                 "- Com limite de fornecimento, as equipes da etapa dividem o material igualmente.\n"
                 "- Chuva pela média do mês: cada dia com chuva ≥ 1 mm é um dia perdido, igual para "
-                "todas as etapas. Não conta feriados.\n"
+                "todas as etapas. Feriados: opcionais (nacionais, Sexta-feira Santa e os de Cuiabá "
+                "ou Várzea Grande; Carnaval à parte).\n"
+                "- As equipes de uma etapa trabalham juntas na mesma frente, sem se atrapalhar, até o "
+                "máximo por frente (critério de campo do app).\n"
+                "- Larguras: camadas e imprimação na plataforma (pista + acostamentos); ligante e CBUQ "
+                "na pista; limpeza na largura do projeto. Espessuras: do projeto de pavimento.\n"
                 "- Hora extra rende como hora normal e vale para equipes e fornecimento (CLT: até 2 h por dia).\n"
                 "- Ritmo constante ao longo da obra; trechos de mesmo comprimento.\n"
                 "- Terraplenagem representada pela compactação do aterro (volume do projeto); "

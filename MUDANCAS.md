@@ -1,3 +1,25 @@
+# Mudanças da versão 3
+
+Motivo: deixar o cronograma mais parecido com a obra. Na versão 2, várias equipes de uma etapa
+"pulavam" umas sobre as outras, todas as etapas usavam a largura da pista, os feriados não
+entravam e o número de equipes era digitado numa tabela, ruim de usar no celular.
+
+| O que mudou | Onde | Por quê |
+|---|---|---|
+| Equipes de uma etapa trabalham juntas na mesma frente: S = max(F(j−1,s) + e, F(j,s−1)), F = S + ℓ/(n r) | `modelo.py: calcular, reprogramar` | Antes a equipe k fazia os trechos k, k+n…: na limpeza, ~7 saltos por dia. Com 1 equipe por etapa nada muda |
+| Máximo de equipes por frente (CBUQ, ligantes e sinalização: 2; demais: 3) | `referencias.py`, `modelo.py: frente_cheia, sugerir_equipes`, `app.py` | O botão + para no limite físico; a sugestão de equipes respeita o limite e indica abrir outra frente |
+| Botões − e + no passo 2 | `app.py` | Mais fácil no celular |
+| "O que cada etapa faz": o que entra, o que não entra e a norma DNIT vigente | `referencias.py: DESCRICOES`, `app.py` | Evita erro de entrada (ex.: aterro = só compactação) |
+| Seção da rodovia: pista, acostamento e largura de limpeza | `modelo.py: largura_da_etapa`, `app.py` | Camadas e imprimação vão na plataforma (DNIT 151/2010-ES). Sem isso o app recomendava reforçar o aterro quando, com acostamento, a regularização empata com ele |
+| Espessuras "do projeto" e premissas mostradas no resultado | `app.py` | O resultado diz com quais valores foi calculado |
+| Feriados opcionais (nacionais, Sexta-feira Santa, Cuiabá ou Várzea Grande, Carnaval) | `modelo.py: pascoa, feriados, Calendario`, `referencias.py` | A versão 2 avisava que não contava feriados |
+| 20 testes novos (60 no total) | `testes.py` | Inclui Páscoa em anos conhecidos e uma data de término conferida à mão |
+
+O que **não** mudou: com 1 equipe por etapa, sem acostamento e sem feriados (o padrão), o app dá
+exatamente os números das versões anteriores: 34 dias de trabalho, 69 dias úteis começando em
+07/12/2026 e α* = 1,409 na bisseção. Muda só o caso com 2 ou mais equipes (ex.: aterro com 2
+equipes: 24,90 → 24,62 dias), por decisão de modelo.
+
 # Mudanças da versão 2
 
 Motivo: na versão 1, "+1 equipe" reduzia o prazo sem limite, como se sempre houvesse material,
